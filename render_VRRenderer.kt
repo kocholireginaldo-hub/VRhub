@@ -29,6 +29,10 @@ class VRRenderer : GLSurfaceView.Renderer {
 
     var onFpsUpdate: ((fps: Int, frameMs: Float) -> Unit)? = null
 
+    @Volatile
+    var cinema: CinemaScene? = null
+    private var cinemaOn = false
+
     private var program = 0
     private var aPosition = 0
     private var aTexCoord = 0
@@ -53,6 +57,7 @@ class VRRenderer : GLSurfaceView.Renderer {
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        cinema?.invalidateGl()
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -109,7 +114,13 @@ class VRRenderer : GLSurfaceView.Renderer {
         if (program == 0) return
 
         val p = params
-        GLES30.glUseProgram(program)
+        val cin = cinema
+        cinemaOn = cin != null && cin.active && cin.beginFrame()
+        if (cinemaOn) {
+            cin!!.setCommonUniforms(p)
+        } else {
+            GLES30.glUseProgram(program)
+        }
 
         vertexBuffer?.position(0)
         GLES30.glEnableVertexAttribArray(aPosition)
@@ -119,9 +130,11 @@ class VRRenderer : GLSurfaceView.Renderer {
         GLES30.glEnableVertexAttribArray(aTexCoord)
         GLES30.glVertexAttribPointer(aTexCoord, 2, GLES30.GL_FLOAT, false, 16, vertexBuffer)
 
-        GLES30.glUniform1i(uMaskShape, p.maskShape)
-        GLES30.glUniform1f(uCornerRadius, p.cornerRadiusPx)
-        GLES30.glUniform1f(uTime, SystemClock.elapsedRealtime() / 1000f)
+        if (!cinemaOn) {
+            GLES30.glUniform1i(uMaskShape, p.maskShape)
+            GLES30.glUniform1f(uCornerRadius, p.cornerRadiusPx)
+            GLES30.glUniform1f(uTime, SystemClock.elapsedRealtime() / 1000f)
+        }
 
         val effectiveSep = (p.separationPx - p.overlapPx).coerceAtLeast(0f)
         val halfEffSep = effectiveSep / 2f
@@ -135,11 +148,11 @@ class VRRenderer : GLSurfaceView.Renderer {
         val rightH = p.windowHeightPx * p.scale * p.scaleRight
 
         if (p.drawLeftFirst) {
-            drawEye(leftCenterX, centerY, leftW, leftH)
-            drawEye(rightCenterX, centerY, rightW, rightH)
+            drawEye(leftCenterX, centerY, leftW, leftH, -1f)
+            drawEye(rightCenterX, centerY, rightW, rightH, 1f)
         } else {
-            drawEye(rightCenterX, centerY, rightW, rightH)
-            drawEye(leftCenterX, centerY, leftW, leftH)
+            drawEye(rightCenterX, centerY, rightW, rightH, 1f)
+            drawEye(leftCenterX, centerY, leftW, leftH, -1f)
         }
 
         GLES30.glDisableVertexAttribArray(aPosition)
@@ -147,13 +160,17 @@ class VRRenderer : GLSurfaceView.Renderer {
         updateFps(frameStart)
     }
 
-    private fun drawEye(cx: Float, cy: Float, width: Float, height: Float) {
+    private fun drawEye(cx: Float, cy: Float, width: Float, height: Float, eyeSign: Float) {
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, cx, cy, 0f)
         Matrix.scaleM(modelMatrix, 0, width, height, 1f)
         Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, modelMatrix, 0)
-        GLES30.glUniformMatrix4fv(uMVP, 1, false, mvpMatrix, 0)
-        GLES30.glUniform2f(uWindowSize, width, height)
+        if (cinemaOn) {
+            cinema?.setEyeUniforms(eyeSign, mvpMatrix, width, height)
+        } else {
+            GLES30.glUniformMatrix4fv(uMVP, 1, false, mvpMatrix, 0)
+            GLES30.glUniform2f(uWindowSize, width, height)
+        }
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
     }
 
@@ -172,6 +189,7 @@ class VRRenderer : GLSurfaceView.Renderer {
     }
 
     fun release() {
+        cinema?.release()
         if (program != 0) {
             GLES30.glDeleteProgram(program)
             program = 0

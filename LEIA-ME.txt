@@ -1,42 +1,4 @@
-VRHub GRK-002 — Protótipo estéreo VR Hub (estrutura plana)
-
-Arquivos na raiz (nenhuma subpasta):
-  settings.gradle.kts
-  build.gradle.kts
-  app.build.gradle.kts
-  gradle.properties
-  AndroidManifest.xml
-  MainActivity.kt
-  render_ShaderProgram.kt
-  render_VRRenderer.kt
-  render_VRGLSurfaceView.kt
-  calib_CalibrationParams.kt
-  calib_ProfileManager.kt
-  ui_CalibrationController.kt
-  LEIA-ME.txt
-
-Build esperado (GitHub Actions ou CI):
-  mkdir -p app/src/main/java/com/vrhub/proto
-  cp *.kt app/src/main/java/com/vrhub/proto/
-  cp AndroidManifest.xml app/src/main/
-  cp app.build.gradle.kts app/build.gradle.kts
-  gradle assembleDebug
-
-Requisitos mantidos do GRK-001:
-  - GLSurfaceView + OpenGL ES 3.0, shaders GLSL como strings
-  - Máscara SDF (círculo / retângulo arredondado), fora = preto
-  - Parâmetros simétricos + escala por olho ±5%
-  - Presets Perto/Centro/Longe (IPD mm → px via DisplayMetrics)
-  - UI programática + volume para ajuste fino
-  - Perfis JSON (visor / experiência)
-  - Overlay FPS desligável, tela ligada, modo imersivo
-
-Limitações conhecidas:
-  - Sem pasta res/ → ícone de sistema, tema Material.NoActionBar
-  - Sem distorção de lente, sem head tracking (fora de escopo)
-  - Painel de controles na direita pode invadir o olho direito em IPDs grandes (use Esconder Painel)
-  - Densidade px/mm calculada de xdpi/ydpi; fallback 20 se DisplayMetrics inválido
-  - Texto da imagem de teste é geométrico (barras), não TrueType
-  - Requer Gradle 8.7+ e AGP 8.5.x no CI (sem wrapper no repositório)
-
-Pacote: com.vrhub.proto | minSdk 29 | targetSdk 34 | JDK 17
+VR Hub v1.1.0 - Cinema basico
+Arquivos todos na raiz. O workflow copia *.kt, AndroidManifest.xml e app.build.gradle.kts para a estrutura do Gradle.
+Novos: head_HeadTracker.kt (sensores), cinema_VideoPlayer.kt (MediaPlayer), render_CinemaScene.kt (tela virtual).
+Uso: painel > Cinema > Escolher video. Controle Bluetooth: A = play/pausa, L1/R1 = -/+10s, Y = recentralizar, volume = volume do sistema.

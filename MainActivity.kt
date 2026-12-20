@@ -1,5 +1,6 @@
 package com.vrhub.proto
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -65,6 +66,15 @@ class MainActivity : Activity() {
     private lateinit var radioRounded: RadioButton
     private lateinit var checkLeftFirst: CheckBox
 
+    // Cinema
+    private lateinit var headTracker: HeadTracker
+    private lateinit var cinemaScene: CinemaScene
+    private lateinit var videoPlayer: VideoPlayer
+
+    private companion object {
+        const val REQ_VIDEO = 1001
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -98,6 +108,19 @@ class MainActivity : Activity() {
         fpsVisible = exp.showFps
         panelVisible = exp.panelVisible
 
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+
+        headTracker = HeadTracker(this) { windowManager.defaultDisplay.rotation }
+        cinemaScene = CinemaScene()
+        cinemaScene.head = headTracker
+        videoPlayer = VideoPlayer(this)
+        cinemaScene.onSurfaceReady = { s -> runOnUiThread { videoPlayer.attachSurface(s) } }
+        videoPlayer.onVideoSize = { w, h -> cinemaScene.videoAspect = w.toFloat() / h.toFloat() }
+        videoPlayer.onStarted = { cinemaScene.recenterRequested = true }
+        videoPlayer.onError = { msg ->
+            runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+        }
+
         buildUi()
         hideSystemUI()
         pushParams()
@@ -111,6 +134,7 @@ class MainActivity : Activity() {
 
         // GL Surface
         glView = VRGLSurfaceView(this)
+        glView.renderer.cinema = cinemaScene
         rootLayout.addView(
             glView,
             FrameLayout.LayoutParams(
@@ -224,6 +248,66 @@ class MainActivity : Activity() {
         }
 
         col.addView(title("VR Hub Calibration"))
+
+        // ---- Cinema ----
+        col.addView(title("Cinema", accent = true))
+        val btnPick = btn("Escolher vídeo")
+        btnPick.setOnClickListener { pickVideo() }
+        col.addView(btnPick)
+
+        val playRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnBack = btn("-10s", true)
+        val btnPlay = btn("Play/Pausa", true)
+        val btnFwd = btn("+10s", true)
+        val lpc = LinearLayout.LayoutParams(0, dp(36), 1f)
+        playRow.addView(btnBack, lpc)
+        playRow.addView(btnPlay, lpc)
+        playRow.addView(btnFwd, lpc)
+        col.addView(playRow)
+        btnBack.setOnClickListener { videoPlayer.seekBy(-10_000) }
+        btnPlay.setOnClickListener { videoPlayer.togglePlayPause() }
+        btnFwd.setOnClickListener { videoPlayer.seekBy(10_000) }
+
+        val btnRecenter = btn("Recentralizar tela")
+        btnRecenter.setOnClickListener { cinemaScene.recenterRequested = true }
+        col.addView(btnRecenter)
+
+        val checkTrack = CheckBox(this).apply {
+            text = "Rastrear cabeça"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            isChecked = true
+            setOnCheckedChangeListener { _, checked -> cinemaScene.trackingEnabled = checked }
+        }
+        col.addView(checkTrack)
+
+        val lblDist = label()
+        val skDist = seek()
+        col.addView(lblDist)
+        col.addView(skDist)
+        CalibrationController.bindSeekBar(skDist, lblDist, 1.5f, 15f, cinemaScene.screenDistance,
+            { "Tela: distância %.1f m".format(it) }) { cinemaScene.screenDistance = it }
+
+        val lblWidth = label()
+        val skWidth = seek()
+        col.addView(lblWidth)
+        col.addView(skWidth)
+        CalibrationController.bindSeekBar(skWidth, lblWidth, 1f, 15f, cinemaScene.screenWidth,
+            { "Tela: largura %.1f m".format(it) }) { cinemaScene.screenWidth = it }
+
+        val lblFov = label()
+        val skFov = seek()
+        col.addView(lblFov)
+        col.addView(skFov)
+        CalibrationController.bindSeekBar(skFov, lblFov, 60f, 120f, cinemaScene.fovDeg,
+            { "Campo de visão: %.0f°".format(it) }) { cinemaScene.fovDeg = it }
+
+        val btnExitCinema = btn("Sair do Cinema", true)
+        btnExitCinema.setOnClickListener {
+            videoPlayer.pause()
+            cinemaScene.active = false
+        }
+        col.addView(btnExitCinema)
 
         // Presets
         col.addView(title("Presets IPD", accent = true))
@@ -452,6 +536,29 @@ class MainActivity : Activity() {
 
     private fun pushParams() {
         glView.updateParams(params.copyOf())
+        cinemaScene.ipdMeters = params.separationPx / pxPerMm / 1000f
+    }
+
+    private fun pickVideo() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+        }
+        try {
+            startActivityForResult(intent, REQ_VIDEO)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Não foi possível abrir o seletor de vídeos", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VIDEO && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            cinemaScene.resetVideo()
+            cinemaScene.active = true
+            videoPlayer.open(uri)
+        }
     }
 
     private fun applyPanelVisibility() {
@@ -480,10 +587,15 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         glView.onResume()
+        headTracker.start()
+        cinemaScene.currentSurface()?.let { videoPlayer.attachSurface(it) }
     }
 
     override fun onPause() {
         super.onPause()
+        headTracker.stop()
+        videoPlayer.pause()
+        videoPlayer.detachSurface()
         glView.onPause()
         profileManager.saveVisorProfile(params)
         profileManager.saveExperienceProfile(
@@ -491,7 +603,37 @@ class MainActivity : Activity() {
         )
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        videoPlayer.release()
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (cinemaScene.active) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN ->
+                    return super.onKeyDown(keyCode, event)
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_BUTTON_A,
+                KeyEvent.KEYCODE_DPAD_CENTER -> {
+                    videoPlayer.togglePlayPause()
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND,
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    videoPlayer.seekBy(-10_000)
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    videoPlayer.seekBy(10_000)
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_SELECT -> {
+                    cinemaScene.recenterRequested = true
+                    return true
+                }
+            }
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
                 params.separationPx = (params.separationPx + 2f).coerceAtMost(1600f)

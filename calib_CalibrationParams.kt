@@ -19,7 +19,7 @@ data class CalibrationParams(
 ) {
     companion object {
         const val DEFAULT_WINDOW_DIAMETER_PX = 780f
-        const val WINDOW_DIAMETER_MM = 38f
+        const val WINDOW_DIAMETER_MM = 59.7f
         const val FALLBACK_PX_PER_MM = 20.0f
 
         const val IPD_NEAR_MM = 52.5f
@@ -43,7 +43,7 @@ data class CalibrationParams(
                 overlapPx = 0f,
                 scaleLeft = 1.0f,
                 scaleRight = 1.0f,
-                maskShape = 0,
+                maskShape = 1,
                 cornerRadiusPx = 40f,
                 drawLeftFirst = true
             )
