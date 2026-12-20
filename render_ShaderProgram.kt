@@ -76,8 +76,7 @@ object ShaderProgram {
             float alpha = 1.0 - smoothstep(-0.002, 0.002, sdf);
             
             if (alpha < 0.01) {
-                fragColor = vec4(0.0, 0.0, 0.0, 1.0);
-                return;
+                discard;
             }
             
             vec3 color = vec3(0.05, 0.07, 0.12);
@@ -91,11 +90,11 @@ object ShaderProgram {
             float r1 = rings(uv, 0.08);
             color = mix(color, vec3(0.3, 0.6, 0.9), r1 * 0.5);
             
-            float cross = 0.0;
+            float crossMask = 0.0;
             if (abs(uv.x - 0.5) < 0.003 || abs(uv.y - 0.5) < 0.003) {
-                cross = 1.0;
+                crossMask = 1.0;
             }
-            color = mix(color, vec3(1.0, 0.9, 0.2), cross * 0.9);
+            color = mix(color, vec3(1.0, 0.9, 0.2), crossMask * 0.9);
             
             float centerDist = length(uv - 0.5);
             if (centerDist < 0.03) {
@@ -119,7 +118,7 @@ object ShaderProgram {
                 color = mix(color, vec3(0.7, 0.8, 0.9), 0.5);
             }
             
-            fragColor = vec4(color, 1.0) * alpha;
+            fragColor = vec4(color, alpha);
         }
     """.trimIndent()
 

@@ -19,6 +19,7 @@ data class CalibrationParams(
 ) {
     companion object {
         const val DEFAULT_WINDOW_DIAMETER_PX = 780f
+        const val WINDOW_DIAMETER_MM = 38f
         const val FALLBACK_PX_PER_MM = 20.0f
 
         const val IPD_NEAR_MM = 58.5f
@@ -32,12 +33,13 @@ data class CalibrationParams(
          */
         fun createPreset(ipdMm: Float, pxPerMm: Float): CalibrationParams {
             val separation = ipdMm * pxPerMm
+            val windowPx = WINDOW_DIAMETER_MM * pxPerMm
             return CalibrationParams(
                 scale = 1.0f,
                 separationPx = separation,
                 verticalOffsetPx = 0f,
-                windowWidthPx = DEFAULT_WINDOW_DIAMETER_PX,
-                windowHeightPx = DEFAULT_WINDOW_DIAMETER_PX,
+                windowWidthPx = windowPx,
+                windowHeightPx = windowPx,
                 overlapPx = 0f,
                 scaleLeft = 1.0f,
                 scaleRight = 1.0f,

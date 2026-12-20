@@ -20,7 +20,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import android.app.Activity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -29,7 +29,7 @@ import androidx.core.view.WindowInsetsControllerCompat
  * Activity principal — UI 100% programática (sem pasta res/).
  * Calcula px/mm a partir de DisplayMetrics.
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private lateinit var glView: VRGLSurfaceView
     private lateinit var profileManager: ProfileManager
@@ -432,6 +432,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyPreset(ipdMm: Float) {
         val preset = CalibrationParams.createPreset(ipdMm, pxPerMm)
+        preset.scale = params.scale
+        preset.verticalOffsetPx = params.verticalOffsetPx
+        preset.windowWidthPx = params.windowWidthPx
+        preset.windowHeightPx = params.windowHeightPx
+        preset.overlapPx = params.overlapPx
         preset.scaleLeft = params.scaleLeft
         preset.scaleRight = params.scaleRight
         preset.maskShape = params.maskShape
