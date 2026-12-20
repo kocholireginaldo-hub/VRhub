@@ -1,0 +1,502 @@
+package com.vrhub.proto
+
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.util.DisplayMetrics
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+/**
+ * Activity principal — UI 100% programática (sem pasta res/).
+ * Calcula px/mm a partir de DisplayMetrics.
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var glView: VRGLSurfaceView
+    private lateinit var profileManager: ProfileManager
+    private lateinit var rootLayout: FrameLayout
+    private lateinit var fpsText: TextView
+    private lateinit var controlPanel: ScrollView
+    private lateinit var btnShowPanel: Button
+
+    private var params = CalibrationParams.createDefault()
+    private var panelVisible = true
+    private var fpsVisible = true
+    private var pxPerMm = CalibrationParams.FALLBACK_PX_PER_MM
+
+    // Labels e SeekBars (referências para sync)
+    private lateinit var labelScale: TextView
+    private lateinit var seekScale: SeekBar
+    private lateinit var labelSep: TextView
+    private lateinit var seekSep: SeekBar
+    private lateinit var labelVert: TextView
+    private lateinit var seekVert: SeekBar
+    private lateinit var labelWidth: TextView
+    private lateinit var seekWidth: SeekBar
+    private lateinit var labelHeight: TextView
+    private lateinit var seekHeight: SeekBar
+    private lateinit var labelOverlap: TextView
+    private lateinit var seekOverlap: SeekBar
+    private lateinit var labelScaleL: TextView
+    private lateinit var seekScaleL: SeekBar
+    private lateinit var labelScaleR: TextView
+    private lateinit var seekScaleR: SeekBar
+    private lateinit var radioMask: RadioGroup
+    private lateinit var radioCircle: RadioButton
+    private lateinit var radioRounded: RadioButton
+    private lateinit var checkLeftFirst: CheckBox
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+
+        // Densidade real
+        val dm = resources.displayMetrics
+        val xdpi = if (dm.xdpi > 50f) dm.xdpi else 0f
+        val ydpi = if (dm.ydpi > 50f) dm.ydpi else 0f
+        pxPerMm = when {
+            xdpi > 0f && ydpi > 0f -> ((xdpi + ydpi) / 2f) / 25.4f
+            xdpi > 0f -> xdpi / 25.4f
+            ydpi > 0f -> ydpi / 25.4f
+            else -> CalibrationParams.FALLBACK_PX_PER_MM
+        }
+
+        profileManager = ProfileManager(this)
+
+        // Carrega perfil ou preset centro
+        val loaded = profileManager.loadVisorProfile()
+        params = loaded ?: CalibrationParams.createPreset(CalibrationParams.IPD_CENTER_MM, pxPerMm)
+
+        val exp = profileManager.loadExperienceProfile()
+        fpsVisible = exp.showFps
+        panelVisible = exp.panelVisible
+
+        buildUi()
+        hideSystemUI()
+        pushParams()
+    }
+
+    private fun buildUi() {
+        rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            keepScreenOn = true
+        }
+
+        // GL Surface
+        glView = VRGLSurfaceView(this)
+        rootLayout.addView(
+            glView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // FPS overlay
+        fpsText = TextView(this).apply {
+            setTextColor(Color.parseColor("#03DAC6"))
+            setBackgroundColor(Color.parseColor("#80000000"))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            visibility = if (fpsVisible) View.VISIBLE else View.GONE
+            text = "FPS: --"
+        }
+        rootLayout.addView(
+            fpsText,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                setMargins(dp(8), dp(8), 0, 0)
+            }
+        )
+
+        glView.renderer.onFpsUpdate = { fps, frameMs ->
+            runOnUiThread {
+                if (fpsVisible) {
+                    fpsText.text = "FPS: $fps | Frame: %.1f ms".format(frameMs)
+                }
+            }
+        }
+
+        // Control panel
+        controlPanel = buildControlPanel()
+        rootLayout.addView(
+            controlPanel,
+            FrameLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.END
+            }
+        )
+
+        // Floating show button
+        btnShowPanel = Button(this).apply {
+            text = "⚙"
+            textSize = 18f
+            visibility = View.GONE
+            setOnClickListener {
+                panelVisible = true
+                applyPanelVisibility()
+            }
+        }
+        rootLayout.addView(
+            btnShowPanel,
+            FrameLayout.LayoutParams(dp(48), dp(48)).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setMargins(0, 0, dp(8), 0)
+            }
+        )
+
+        applyPanelVisibility()
+        setContentView(rootLayout)
+    }
+
+    private fun buildControlPanel(): ScrollView {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#CC000000"))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun title(text: String, accent: Boolean = false): TextView {
+            return TextView(this).apply {
+                this.text = text
+                setTextColor(if (accent) Color.parseColor("#03DAC6") else Color.WHITE)
+                textSize = if (accent) 12f else 14f
+                if (!accent) setTypeface(null, Typeface.BOLD)
+                setPadding(0, dp(6), 0, dp(4))
+            }
+        }
+
+        fun label(): TextView {
+            return TextView(this).apply {
+                setTextColor(Color.WHITE)
+                textSize = 11f
+            }
+        }
+
+        fun seek(): SeekBar {
+            return SeekBar(this).apply {
+                max = 1000
+            }
+        }
+
+        fun btn(text: String, outlined: Boolean = false): Button {
+            return Button(this).apply {
+                this.text = text
+                textSize = 11f
+                isAllCaps = false
+                minimumHeight = dp(36)
+                if (outlined) {
+                    setBackgroundColor(Color.parseColor("#333333"))
+                }
+            }
+        }
+
+        col.addView(title("VR Hub Calibration"))
+
+        // Presets
+        col.addView(title("Presets IPD", accent = true))
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnNear = btn("Perto", true)
+        val btnCenter = btn("Centro", true)
+        val btnFar = btn("Longe", true)
+        val lp = LinearLayout.LayoutParams(0, dp(36), 1f)
+        presetRow.addView(btnNear, lp)
+        presetRow.addView(btnCenter, lp)
+        presetRow.addView(btnFar, lp)
+        col.addView(presetRow)
+        btnNear.setOnClickListener { applyPreset(CalibrationParams.IPD_NEAR_MM) }
+        btnCenter.setOnClickListener { applyPreset(CalibrationParams.IPD_CENTER_MM) }
+        btnFar.setOnClickListener { applyPreset(CalibrationParams.IPD_FAR_MM) }
+
+        // Scale
+        labelScale = label()
+        seekScale = seek()
+        col.addView(labelScale)
+        col.addView(seekScale)
+        CalibrationController.bindSeekBar(seekScale, labelScale, 0.1f, 2.0f, params.scale,
+            { "Escala: %.2f".format(it) }) {
+            params.scale = it; pushParams()
+        }
+
+        // Separation
+        labelSep = label()
+        seekSep = seek()
+        col.addView(labelSep)
+        col.addView(seekSep)
+        CalibrationController.bindSeekBar(seekSep, labelSep, 0f, 1600f, params.separationPx,
+            { "Separação: %.0f px".format(it) }) {
+            params.separationPx = it; pushParams()
+        }
+
+        // Vertical
+        labelVert = label()
+        seekVert = seek()
+        col.addView(labelVert)
+        col.addView(seekVert)
+        CalibrationController.bindSeekBar(seekVert, labelVert, -200f, 200f, params.verticalOffsetPx,
+            { "Pos. Vertical: %.0f".format(it) }) {
+            params.verticalOffsetPx = it; pushParams()
+        }
+
+        // Width
+        labelWidth = label()
+        seekWidth = seek()
+        col.addView(labelWidth)
+        col.addView(seekWidth)
+        CalibrationController.bindSeekBar(seekWidth, labelWidth, 200f, 1200f, params.windowWidthPx,
+            { "Largura: %.0f".format(it) }) {
+            params.windowWidthPx = it; pushParams()
+        }
+
+        // Height
+        labelHeight = label()
+        seekHeight = seek()
+        col.addView(labelHeight)
+        col.addView(seekHeight)
+        CalibrationController.bindSeekBar(seekHeight, labelHeight, 200f, 1200f, params.windowHeightPx,
+            { "Altura: %.0f".format(it) }) {
+            params.windowHeightPx = it; pushParams()
+        }
+
+        // Overlap
+        labelOverlap = label()
+        seekOverlap = seek()
+        col.addView(labelOverlap)
+        col.addView(seekOverlap)
+        CalibrationController.bindSeekBar(seekOverlap, labelOverlap, -100f, 100f, params.overlapPx,
+            { "Sobreposição: %.0f".format(it) }) {
+            params.overlapPx = it; pushParams()
+        }
+
+        // Scale left
+        labelScaleL = label()
+        seekScaleL = seek()
+        col.addView(labelScaleL)
+        col.addView(seekScaleL)
+        CalibrationController.bindSeekBar(seekScaleL, labelScaleL, 0.95f, 1.05f, params.scaleLeft,
+            { "Escala Esq: %.3f".format(it) }) {
+            params.scaleLeft = it; pushParams()
+        }
+
+        // Scale right
+        labelScaleR = label()
+        seekScaleR = seek()
+        col.addView(labelScaleR)
+        col.addView(seekScaleR)
+        CalibrationController.bindSeekBar(seekScaleR, labelScaleR, 0.95f, 1.05f, params.scaleRight,
+            { "Escala Dir: %.3f".format(it) }) {
+            params.scaleRight = it; pushParams()
+        }
+
+        // Mask shape
+        col.addView(title("Formato Máscara", accent = true))
+        radioMask = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        radioCircle = RadioButton(this).apply {
+            text = "Círculo"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            id = View.generateViewId()
+        }
+        radioRounded = RadioButton(this).apply {
+            text = "Ret. Ard."
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            id = View.generateViewId()
+        }
+        radioMask.addView(radioCircle)
+        radioMask.addView(radioRounded)
+        if (params.maskShape == 0) radioCircle.isChecked = true else radioRounded.isChecked = true
+        radioMask.setOnCheckedChangeListener { _, checkedId ->
+            params.maskShape = if (checkedId == radioCircle.id) 0 else 1
+            pushParams()
+        }
+        col.addView(radioMask)
+
+        // Draw order
+        checkLeftFirst = CheckBox(this).apply {
+            text = "Esq. primeiro"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            isChecked = params.drawLeftFirst
+            setOnCheckedChangeListener { _, isChecked ->
+                params.drawLeftFirst = isChecked
+                pushParams()
+            }
+        }
+        col.addView(checkLeftFirst)
+
+        // Info densidade
+        col.addView(TextView(this).apply {
+            text = "px/mm: %.2f".format(pxPerMm)
+            setTextColor(Color.parseColor("#888888"))
+            textSize = 10f
+            setPadding(0, dp(4), 0, 0)
+        })
+
+        // Buttons
+        val btnToggleFps = btn("Toggle FPS")
+        btnToggleFps.setOnClickListener {
+            fpsVisible = !fpsVisible
+            fpsText.visibility = if (fpsVisible) View.VISIBLE else View.GONE
+        }
+        col.addView(btnToggleFps)
+
+        val btnHide = btn("Esconder Painel")
+        btnHide.setOnClickListener {
+            panelVisible = false
+            applyPanelVisibility()
+        }
+        col.addView(btnHide)
+
+        val btnSave = btn("Salvar Perfil")
+        btnSave.setOnClickListener {
+            val ok = profileManager.saveVisorProfile(params)
+            Toast.makeText(this, if (ok) "Perfil salvo" else "Erro ao salvar", Toast.LENGTH_SHORT).show()
+        }
+        col.addView(btnSave)
+
+        val btnLoad = btn("Carregar Perfil")
+        btnLoad.setOnClickListener {
+            val loaded = profileManager.loadVisorProfile()
+            if (loaded != null) {
+                params = loaded
+                syncUi()
+                pushParams()
+                Toast.makeText(this, "Perfil carregado", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Nenhum perfil salvo", Toast.LENGTH_SHORT).show()
+            }
+        }
+        col.addView(btnLoad)
+
+        val btnReset = btn("Reset", true)
+        btnReset.setOnClickListener {
+            params = CalibrationParams.createPreset(CalibrationParams.IPD_CENTER_MM, pxPerMm)
+            syncUi()
+            pushParams()
+        }
+        col.addView(btnReset)
+
+        scroll.addView(col)
+        return scroll
+    }
+
+    private fun syncUi() {
+        CalibrationController.setSeekProgress(seekScale, 0.1f, 2.0f, params.scale)
+        labelScale.text = "Escala: %.2f".format(params.scale)
+        CalibrationController.setSeekProgress(seekSep, 0f, 1600f, params.separationPx)
+        labelSep.text = "Separação: %.0f px".format(params.separationPx)
+        CalibrationController.setSeekProgress(seekVert, -200f, 200f, params.verticalOffsetPx)
+        labelVert.text = "Pos. Vertical: %.0f".format(params.verticalOffsetPx)
+        CalibrationController.setSeekProgress(seekWidth, 200f, 1200f, params.windowWidthPx)
+        labelWidth.text = "Largura: %.0f".format(params.windowWidthPx)
+        CalibrationController.setSeekProgress(seekHeight, 200f, 1200f, params.windowHeightPx)
+        labelHeight.text = "Altura: %.0f".format(params.windowHeightPx)
+        CalibrationController.setSeekProgress(seekOverlap, -100f, 100f, params.overlapPx)
+        labelOverlap.text = "Sobreposição: %.0f".format(params.overlapPx)
+        CalibrationController.setSeekProgress(seekScaleL, 0.95f, 1.05f, params.scaleLeft)
+        labelScaleL.text = "Escala Esq: %.3f".format(params.scaleLeft)
+        CalibrationController.setSeekProgress(seekScaleR, 0.95f, 1.05f, params.scaleRight)
+        labelScaleR.text = "Escala Dir: %.3f".format(params.scaleRight)
+        if (params.maskShape == 0) radioCircle.isChecked = true else radioRounded.isChecked = true
+        checkLeftFirst.isChecked = params.drawLeftFirst
+    }
+
+    private fun applyPreset(ipdMm: Float) {
+        val preset = CalibrationParams.createPreset(ipdMm, pxPerMm)
+        preset.scaleLeft = params.scaleLeft
+        preset.scaleRight = params.scaleRight
+        preset.maskShape = params.maskShape
+        preset.drawLeftFirst = params.drawLeftFirst
+        params = preset
+        syncUi()
+        pushParams()
+    }
+
+    private fun pushParams() {
+        glView.updateParams(params.copyOf())
+    }
+
+    private fun applyPanelVisibility() {
+        controlPanel.visibility = if (panelVisible) View.VISIBLE else View.GONE
+        btnShowPanel.visibility = if (panelVisible) View.GONE else View.VISIBLE
+    }
+
+    private fun hideSystemUI() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
+        ).toInt()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUI()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glView.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        glView.onPause()
+        profileManager.saveVisorProfile(params)
+        profileManager.saveExperienceProfile(
+            ProfileManager.ExperienceProfile(fpsVisible, panelVisible, "center")
+        )
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                params.separationPx = (params.separationPx + 2f).coerceAtMost(1600f)
+                syncUi()
+                pushParams()
+                return true
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                params.separationPx = (params.separationPx - 2f).coerceAtLeast(0f)
+                syncUi()
+                pushParams()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+}
