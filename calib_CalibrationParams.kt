@@ -22,9 +22,9 @@ data class CalibrationParams(
         const val WINDOW_DIAMETER_MM = 38f
         const val FALLBACK_PX_PER_MM = 20.0f
 
-        const val IPD_NEAR_MM = 58.5f
-        const val IPD_CENTER_MM = 64.5f
-        const val IPD_FAR_MM = 70.5f
+        const val IPD_NEAR_MM = 52.5f
+        const val IPD_CENTER_MM = 58.5f
+        const val IPD_FAR_MM = 64.5f
 
         fun createDefault(): CalibrationParams = CalibrationParams()
 
