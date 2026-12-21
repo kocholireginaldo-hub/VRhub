@@ -51,6 +51,8 @@ class CinemaScene {
             uniform mat4 uTexMatrix;
             uniform samplerExternalOES uVideo;
             uniform sampler2D uMenuTex;
+            uniform sampler2D uLauncherTex;
+            uniform int uScreenMode;
             uniform vec3 uMenuCenter;
             uniform vec2 uMenuHalf;
             uniform int uMenuState;
@@ -138,7 +140,18 @@ class CinemaScene {
                 }
 
                 if (hit && abs(x) <= 1.0 && abs(y) <= 1.0) {
-                    if (uHasVideo == 1) {
+                    if (uScreenMode == 1) {
+                        vec2 lu = vec2(x * 0.5 + 0.5, 0.5 - y * 0.5);
+                        color = texture(uLauncherTex, lu).rgb;
+                        if (uDwell > 0.0 && uHoverRect.z > 0.0 &&
+                            lu.x >= uHoverRect.x && lu.x <= uHoverRect.x + uHoverRect.z &&
+                            lu.y >= uHoverRect.y && lu.y <= uHoverRect.y + uHoverRect.w) {
+                            float lfill = (lu.x - uHoverRect.x) / uHoverRect.z;
+                            if (lfill <= uDwell) {
+                                color = mix(color, vec3(0.15, 0.85, 0.75), 0.5);
+                            }
+                        }
+                    } else if (uHasVideo == 1) {
                         vec2 su = vec2(x, y) * 0.5 + 0.5;
                         vec2 tc = (uTexMatrix * vec4(su, 0.0, 1.0)).xy;
                         color = texture(uVideo, tc).rgb;
@@ -202,6 +215,8 @@ class CinemaScene {
     @Volatile private var videoVisible = false
 
     val menu = VrMenu()
+    val launcher = VrLauncher()
+    @Volatile var launcherMode = false
     var head: HeadTracker? = null
     var onSurfaceReady: ((Surface) -> Unit)? = null
 
@@ -210,6 +225,9 @@ class CinemaScene {
     private var program = 0
     private var texId = 0
     private var menuTex = 0
+    private var launcherTex = 0
+    private var lastFrameNs = 0L
+    private val gaze = FloatArray(2)
     private var surfaceTexture: SurfaceTexture? = null
     private var surface: Surface? = null
     private val frameAvailable = AtomicBoolean(false)
@@ -240,6 +258,8 @@ class CinemaScene {
     private var uTexMatrix = 0
     private var uVideo = 0
     private var uMenuTex = 0
+    private var uLauncherTex = 0
+    private var uScreenMode = 0
     private var uMenuCenter = 0
     private var uMenuHalf = 0
     private var uMenuState = 0
@@ -273,6 +293,7 @@ class CinemaScene {
         program = 0
         texId = 0
         menuTex = 0
+        launcherTex = 0
         ready = false
         failed = false
         videoVisible = false
@@ -322,6 +343,8 @@ class CinemaScene {
         uTexMatrix = GLES30.glGetUniformLocation(program, "uTexMatrix")
         uVideo = GLES30.glGetUniformLocation(program, "uVideo")
         uMenuTex = GLES30.glGetUniformLocation(program, "uMenuTex")
+        uLauncherTex = GLES30.glGetUniformLocation(program, "uLauncherTex")
+        uScreenMode = GLES30.glGetUniformLocation(program, "uScreenMode")
         uMenuCenter = GLES30.glGetUniformLocation(program, "uMenuCenter")
         uMenuHalf = GLES30.glGetUniformLocation(program, "uMenuHalf")
         uMenuState = GLES30.glGetUniformLocation(program, "uMenuState")
@@ -347,8 +370,18 @@ class CinemaScene {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        val lids = IntArray(1)
+        GLES30.glGenTextures(1, lids, 0)
+        launcherTex = lids[0]
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, launcherTex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         menu.markDirty()
+        launcher.markDirty()
 
         val st = SurfaceTexture(texId)
         st.setOnFrameAvailableListener { frameAvailable.set(true) }
@@ -393,13 +426,32 @@ class CinemaScene {
 
         System.arraycopy(if (trackingEnabled) rot else frozenRot, 0, usedRot, 0, 9)
 
-        menu.update(-usedRot[2], -usedRot[5], -usedRot[8], headingX, headingY, System.nanoTime())
-        val bmp = menu.bitmapIfDirty()
-        if (bmp != null) {
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, menuTex)
-            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        val now = System.nanoTime()
+        val dt = if (lastFrameNs == 0L) 0f else minOf(0.1f, (now - lastFrameNs) / 1_000_000_000f)
+        lastFrameNs = now
+
+        if (launcherMode) {
+            if (gazeOnScreen(gaze)) {
+                launcher.update(gaze[0] * 0.5f + 0.5f, 0.5f - gaze[1] * 0.5f, dt)
+            } else {
+                launcher.update(-1f, -1f, dt)
+            }
+            val lb = launcher.bitmapIfDirty()
+            if (lb != null) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, launcherTex)
+                GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, lb, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+        } else {
+            menu.update(-usedRot[2], -usedRot[5], -usedRot[8], headingX, headingY, now)
+            val bmp = menu.bitmapIfDirty()
+            if (bmp != null) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, menuTex)
+                GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
         }
         return true
     }
@@ -422,6 +474,45 @@ class CinemaScene {
             }
         }
         return (r * (lo + hi) / 2.0).toFloat()
+    }
+
+    /** Onde o olhar (centro da janela) toca a tela virtual, em [-1, 1]; false se não toca. */
+    private fun gazeOnScreen(out: FloatArray): Boolean {
+        val fx = -usedRot[2]
+        val fy = -usedRot[5]
+        val fz = -usedRot[8]
+        val halfW = computeHalfWidth()
+        val halfH = halfW / videoAspect
+        val d = screenDistance
+        if (curvature < 0.01f) {
+            val fd = fx * headingX + fy * headingY
+            if (fd <= 0.05f) return false
+            val t = d / fd
+            val relx = t * fx - d * headingX
+            val rely = t * fy - d * headingY
+            out[0] = (relx * headingY - rely * headingX) / halfW
+            out[1] = (t * fz) / halfH
+            return true
+        }
+        val r = d / curvature
+        val ccx = (d - r) * headingX
+        val ccy = (d - r) * headingY
+        val odx = -ccx
+        val ody = -ccy
+        val a = fx * fx + fy * fy
+        if (a < 0.00000001f) return false
+        val b = fx * odx + fy * ody
+        val cq = odx * odx + ody * ody - r * r
+        val disc = b * b - a * cq
+        if (disc <= 0f) return false
+        val t = (-b + sqrt(disc)) / a
+        if (t <= 0f) return false
+        val rx = t * fx - ccx
+        val ry = t * fy - ccy
+        val th = atan2(rx * headingY - ry * headingX, rx * headingX + ry * headingY)
+        out[0] = r * th / halfW
+        out[1] = (t * fz) / halfH
+        return true
     }
 
     fun setCommonUniforms(p: CalibrationParams) {
@@ -452,10 +543,22 @@ class CinemaScene {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glUniform3f(uMenuCenter, VrMenu.DIST * headingX, VrMenu.DIST * headingY, VrMenu.CENTER_Z)
         GLES30.glUniform2f(uMenuHalf, VrMenu.HALF_W, VrMenu.HALF_H)
-        GLES30.glUniform1i(uMenuState, menu.state)
-        GLES30.glUniform4f(uHoverRect, menu.hover[0], menu.hover[1], menu.hover[2], menu.hover[3])
-        GLES30.glUniform1f(uDwell, menu.dwell)
-        GLES30.glUniform1i(uShowReticle, if (menu.state != VrMenu.STATE_HIDDEN) 1 else 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, launcherTex)
+        GLES30.glUniform1i(uLauncherTex, 2)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glUniform1i(uScreenMode, if (launcherMode) 1 else 0)
+        if (launcherMode) {
+            GLES30.glUniform1i(uMenuState, 0)
+            GLES30.glUniform4f(uHoverRect, launcher.hover[0], launcher.hover[1], launcher.hover[2], launcher.hover[3])
+            GLES30.glUniform1f(uDwell, launcher.dwell)
+            GLES30.glUniform1i(uShowReticle, 1)
+        } else {
+            GLES30.glUniform1i(uMenuState, menu.state)
+            GLES30.glUniform4f(uHoverRect, menu.hover[0], menu.hover[1], menu.hover[2], menu.hover[3])
+            GLES30.glUniform1f(uDwell, menu.dwell)
+            GLES30.glUniform1i(uShowReticle, if (menu.state != VrMenu.STATE_HIDDEN) 1 else 0)
+        }
     }
 
     /** eyeSign: -1 para o olho esquerdo, +1 para o direito. */

@@ -28,6 +28,7 @@ class VrMenu {
         const val ACT_LOOP = 6
         const val ACT_SEEK = 7
         const val ACT_VOLUME = 8
+        const val ACT_HOME = 9
 
         const val TEX_W = 1024
         const val TEX_H = 512
@@ -45,6 +46,7 @@ class VrMenu {
     private val menuButton = El(ACT_MENU, 0.30f, 0.30f, 0.40f, 0.40f)
     private val openElements = listOf(
         El(ACT_CLOSE, 0.88f, 0.03f, 0.10f, 0.17f),
+        El(ACT_HOME, 0.03f, 0.03f, 0.20f, 0.17f),
         El(ACT_SEEK, 0.06f, 0.28f, 0.88f, 0.12f),
         El(ACT_BACK, 0.05f, 0.54f, 0.18f, 0.20f),
         El(ACT_PLAY, 0.26f, 0.54f, 0.26f, 0.20f),
@@ -97,6 +99,10 @@ class VrMenu {
 
     fun markDirty() {
         dirty.set(true)
+    }
+
+    fun hide() {
+        setState(STATE_HIDDEN)
     }
 
     fun setInfo(posMs: Int, durMs: Int, isPlaying: Boolean, isLooping: Boolean, volume: Float) {
@@ -256,7 +262,8 @@ class VrMenu {
             STATE_OPEN -> {
                 c.drawRoundRect(RectF(0f, 0f, TEX_W.toFloat(), TEX_H.toFloat()), 40f, 40f, panelPaint)
                 drawButton(c, elementOf(ACT_CLOSE), "X", false)
-                c.drawText("${fmt(posSec)} / ${fmt(durSec)}", 0.06f * TEX_W, 0.20f * TEX_H, leftTextPaint)
+                drawButton(c, elementOf(ACT_HOME), "Início", false)
+                c.drawText("${fmt(posSec)} / ${fmt(durSec)}", 0.34f * TEX_W, 0.20f * TEX_H, leftTextPaint)
                 val frac = if (durSec > 0) posSec.toFloat() / durSec.toFloat() else 0f
                 drawBar(c, elementOf(ACT_SEEK), frac)
                 drawButton(c, elementOf(ACT_BACK), "-10s", false)

@@ -1,6 +1,11 @@
 package com.vrhub.proto
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import java.util.concurrent.Executors
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Color
@@ -74,6 +79,8 @@ class MainActivity : Activity() {
     private lateinit var videoPlayer: VideoPlayer
     private lateinit var checkLoop: CheckBox
     private val uiHandler = Handler(Looper.getMainLooper())
+    private val thumbExecutor = Executors.newSingleThreadExecutor()
+    private var permissionAsked = false
     private val infoTicker = object : Runnable {
         override fun run() {
             refreshMenuInfo()
@@ -83,6 +90,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val REQ_VIDEO = 1001
+        const val REQ_PERM = 1002
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,6 +136,15 @@ class MainActivity : Activity() {
         videoPlayer.onVideoSize = { w, h -> cinemaScene.videoAspect = w.toFloat() / h.toFloat() }
         videoPlayer.onStarted = { cinemaScene.recenterRequested = true }
         cinemaScene.menu.onAction = { act, value -> runOnUiThread { handleMenuAction(act, value) } }
+        cinemaScene.launcher.onAction = { act, index -> runOnUiThread { handleLauncherAction(act, index) } }
+        cinemaScene.launcher.onNeedThumbs = { list ->
+            for (item in list) {
+                thumbExecutor.execute {
+                    val bmp = VideoLibrary.thumbnail(this, item.uri)
+                    if (bmp != null) cinemaScene.launcher.setThumb(item.uri.toString(), bmp)
+                }
+            }
+        }
         videoPlayer.onError = { msg ->
             runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
         }
@@ -135,6 +152,7 @@ class MainActivity : Activity() {
         buildUi()
         hideSystemUI()
         pushParams()
+        showLauncher()
     }
 
     private fun buildUi() {
@@ -343,11 +361,12 @@ class MainActivity : Activity() {
         CalibrationController.bindSeekBar(skFov, lblFov, 60f, 120f, cinemaScene.fovDeg,
             { "Campo de visão: %.0f°".format(it) }) { cinemaScene.fovDeg = it }
 
-        val btnExitCinema = btn("Sair do Cinema", true)
-        btnExitCinema.setOnClickListener {
-            videoPlayer.pause()
-            cinemaScene.active = false
-        }
+        val btnLauncher = btn("Abrir Launcher")
+        btnLauncher.setOnClickListener { showLauncher() }
+        col.addView(btnLauncher)
+
+        val btnExitCinema = btn("Ver padrão de calibração", true)
+        btnExitCinema.setOnClickListener { showTestPattern() }
         col.addView(btnExitCinema)
 
         // Presets
@@ -580,6 +599,77 @@ class MainActivity : Activity() {
         cinemaScene.ipdMeters = params.separationPx / pxPerMm / 1000f
     }
 
+    private fun showLauncher() {
+        videoPlayer.pause()
+        cinemaScene.menu.hide()
+        cinemaScene.launcherMode = true
+        cinemaScene.videoAspect = VrLauncher.TEX_W.toFloat() / VrLauncher.TEX_H.toFloat()
+        cinemaScene.recenterRequested = true
+        cinemaScene.active = true
+        ensureLibraryLoaded()
+    }
+
+    private fun playVideo(uri: Uri) {
+        cinemaScene.launcherMode = false
+        cinemaScene.resetVideo()
+        cinemaScene.active = true
+        videoPlayer.open(uri)
+    }
+
+    private fun showTestPattern() {
+        videoPlayer.pause()
+        cinemaScene.launcherMode = false
+        cinemaScene.active = false
+    }
+
+    private fun mediaPermission(): String =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun ensureLibraryLoaded() {
+        if (checkSelfPermission(mediaPermission()) == PackageManager.PERMISSION_GRANTED) {
+            loadLibrary()
+        } else if (!permissionAsked) {
+            permissionAsked = true
+            cinemaScene.launcher.statusText = "Permita o acesso aos vídeos no aviso do celular"
+            cinemaScene.launcher.markDirty()
+            requestPermissions(arrayOf(mediaPermission()), REQ_PERM)
+        } else {
+            cinemaScene.launcher.statusText = "Sem acesso aos vídeos: use \"Escolher arquivo\""
+            cinemaScene.launcher.markDirty()
+        }
+    }
+
+    private fun loadLibrary() {
+        Thread {
+            val list = VideoLibrary.query(this)
+            cinemaScene.launcher.setItems(list)
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PERM) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                loadLibrary()
+            } else {
+                cinemaScene.launcher.statusText = "Sem acesso aos vídeos: use \"Escolher arquivo\""
+                cinemaScene.launcher.markDirty()
+            }
+        }
+    }
+
+    private fun handleLauncherAction(action: Int, index: Int) {
+        when (action) {
+            VrLauncher.ACT_OPEN -> {
+                val item = cinemaScene.launcher.itemAt(index)
+                if (item != null) playVideo(item.uri)
+            }
+            VrLauncher.ACT_PICK -> pickVideo()
+            VrLauncher.ACT_CALIB -> showTestPattern()
+        }
+    }
+
     private fun refreshMenuInfo() {
         val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
@@ -593,6 +683,7 @@ class MainActivity : Activity() {
 
     private fun handleMenuAction(action: Int, value: Float) {
         when (action) {
+            VrMenu.ACT_HOME -> showLauncher()
             VrMenu.ACT_BACK -> videoPlayer.seekBy(-10_000)
             VrMenu.ACT_FWD -> videoPlayer.seekBy(10_000)
             VrMenu.ACT_PLAY -> videoPlayer.togglePlayPause()
@@ -623,9 +714,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_VIDEO && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
-            cinemaScene.resetVideo()
-            cinemaScene.active = true
-            videoPlayer.open(uri)
+            playVideo(uri)
         }
     }
 
@@ -675,6 +764,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        thumbExecutor.shutdownNow()
         videoPlayer.release()
     }
 

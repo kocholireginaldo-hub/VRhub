@@ -1,6 +1,6 @@
 # PROJECT_STATE - VR Hub (Android, VR Box G10 + Galaxy S24 Ultra)
 
-Ultima atualizacao: v1.3.0 (Cinema com menu pelo olhar). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
+Ultima atualizacao: v1.4.0 (Launcher em VR). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
 
 ## Arquitetura (decisoes)
 - Kotlin + OpenGL ES 3.0, shaders proprios. Sem Cardboard SDK / Unity (mais flexibilidade para calibracao).
@@ -8,7 +8,8 @@ Ultima atualizacao: v1.3.0 (Cinema com menu pelo olhar). Responsavel tecnico: Cl
 - Janelas dos olhos desenhadas por shader SDF (circulo / retangulo arredondado). Padrao de fabrica = calibracao da proprietaria (janela ~60 mm, retangulo arredondado, separacao 58,5 mm = preset Centro).
 - Presets de separacao: Perto 52,5 / Centro 58,5 / Longe 64,5 mm (convertidos em px pela densidade real da tela).
 - Cinema: tela virtual por ray casting no fragment shader (sem FBO), plano ou cilindro (curvatura), tamanho em graus, rastreamento 3DoF (GAME_ROTATION_VECTOR), correcao de lente k1/k2 (padrao 0), video via MediaPlayer + SurfaceTexture.
-- Menu pelo olhar: olhar para baixo mostra "Menu"; segurar a bolinha ~1,6 s ativa. Itens: barra de progresso, -10s, tocar/pausar, +10s, loop, volume, X.
+- Menu pelo olhar: olhar para baixo mostra "Menu"; segurar a bolinha ~1,6 s ativa. Itens: Inicio, barra de progresso, -10s, tocar/pausar, +10s, loop, volume, X.
+- Launcher (v1.4): abre ao iniciar o app; grade de videos do aparelho (MediaStore + miniaturas), paginas, "Escolher arquivo" e "Calibracao"; selecao pelo olhar (segurar ~1,4 s). Permissao de leitura de videos pedida na primeira abertura.
 
 ## REGRA DE ENTRADA (controles)
 - Modo Cinema/Launcher: o app consome o controle Bluetooth (A play/pausa, L1/R1 -/+10s, Y recentraliza; volume = volume do sistema).
@@ -16,12 +17,14 @@ Ultima atualizacao: v1.3.0 (Cinema com menu pelo olhar). Responsavel tecnico: Cl
 
 ## Funcionalidades
 - Validado no aparelho: estereo + calibracao (v1.0), correcao de centro/camera (v1.0.1), Cinema basico com rastreamento e video (v1.1), tela imensa + curvatura + controle Bluetooth (v1.2).
-- Aguardando teste: menu pelo olhar (v1.3), correcao de lente k1/k2, loop.
-- Nao implementado: launcher, captura de apps (MediaProjection), jogos/emuladores, profundidade 2D->3D, assinatura fixa do APK, release estavel.
+- Validado: menu pelo olhar (v1.3).
+- Aguardando teste: Launcher (v1.4), correcao de lente k1/k2, loop.
+- Nao implementado: lista de apps/jogos no launcher, captura de apps (MediaProjection), jogos/emuladores, profundidade 2D->3D, assinatura fixa do APK, release estavel.
 
 ## Tarefas
 - GRK-001 (prototipo estereo): integrada. GRK-002 (projeto plano): integrada, corrigida por Claude.
-- Cinema v1.1 a v1.3: escritas por Claude diretamente.
+- Cinema v1.1 a v1.4 (menu, launcher): escritas por Claude diretamente.
+- GRK-003 (prototipo de captura de app + sobreposicao VR nao focalizavel, MediaProjection): DELEGADA ao Grok, aguardando resultado.
 
 ## Problemas conhecidos / observacoes
 - Leve entortamento ao olhar para cima/baixo (a tela so curva na horizontal). Candidato: curvatura vertical.
@@ -32,6 +35,6 @@ Ultima atualizacao: v1.3.0 (Cinema com menu pelo olhar). Responsavel tecnico: Cl
 
 ## Proximos passos
 1. Testar menu pelo olhar e ajustes do Cinema no visor.
-2. Launcher em VR (lista de apps/videos reaproveitando o menu pelo olhar).
-3. Prototipo de captura de apps (MediaProjection, "um unico app" no Android 14+) com sobreposicao nao focalizavel.
+2. Integrar resultado do GRK-003 (revisar, compilar, testar no aparelho).
+3. Lista de apps/jogos no launcher e abertura em modo Jogo.
 4. Profundidade 2D->3D e emuladores (experimental). Assinatura fixa e releases.
