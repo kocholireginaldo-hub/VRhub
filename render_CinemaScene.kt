@@ -3,6 +3,7 @@ package com.vrhub.proto
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
+import android.opengl.GLUtils
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
@@ -49,6 +50,13 @@ class CinemaScene {
             uniform int uHasVideo;
             uniform mat4 uTexMatrix;
             uniform samplerExternalOES uVideo;
+            uniform sampler2D uMenuTex;
+            uniform vec3 uMenuCenter;
+            uniform vec2 uMenuHalf;
+            uniform int uMenuState;
+            uniform vec4 uHoverRect;
+            uniform float uDwell;
+            uniform int uShowReticle;
 
             float sdCircle(vec2 p, float r) {
                 return length(p) - r;
@@ -145,6 +153,36 @@ class CinemaScene {
                         }
                     }
                 }
+                if (uMenuState > 0) {
+                    float md = dot(dw, n);
+                    if (abs(md) > 0.00001) {
+                        float mt = dot(uMenuCenter - origin, n) / md;
+                        if (mt > 0.0) {
+                            vec3 mrel = origin + mt * dw - uMenuCenter;
+                            float mu = dot(mrel, rightV) / uMenuHalf.x;
+                            float mv = dot(mrel, upV) / uMenuHalf.y;
+                            if (abs(mu) <= 1.0 && abs(mv) <= 1.0) {
+                                vec2 pu = vec2(mu * 0.5 + 0.5, 0.5 - mv * 0.5);
+                                vec4 m = texture(uMenuTex, pu);
+                                color = color * (1.0 - m.a) + m.rgb;
+                                if (uDwell > 0.0 && uHoverRect.z > 0.0 &&
+                                    pu.x >= uHoverRect.x && pu.x <= uHoverRect.x + uHoverRect.z &&
+                                    pu.y >= uHoverRect.y && pu.y <= uHoverRect.y + uHoverRect.w) {
+                                    float fillx = (pu.x - uHoverRect.x) / uHoverRect.z;
+                                    if (fillx <= uDwell) {
+                                        color = mix(color, vec3(0.15, 0.85, 0.75), 0.5);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (uShowReticle == 1) {
+                    float rp = length(p * uWindowSize);
+                    if ((rp > 6.0 && rp < 9.0) || rp < 2.5) {
+                        color = vec3(1.0, 0.9, 0.2);
+                    }
+                }
                 fragColor = vec4(color, alpha);
             }
         """.trimIndent()
@@ -163,6 +201,7 @@ class CinemaScene {
     @Volatile var ipdMeters = 0.0585f
     @Volatile private var videoVisible = false
 
+    val menu = VrMenu()
     var head: HeadTracker? = null
     var onSurfaceReady: ((Surface) -> Unit)? = null
 
@@ -170,6 +209,7 @@ class CinemaScene {
     private var failed = false
     private var program = 0
     private var texId = 0
+    private var menuTex = 0
     private var surfaceTexture: SurfaceTexture? = null
     private var surface: Surface? = null
     private val frameAvailable = AtomicBoolean(false)
@@ -199,6 +239,13 @@ class CinemaScene {
     private var uHasVideo = 0
     private var uTexMatrix = 0
     private var uVideo = 0
+    private var uMenuTex = 0
+    private var uMenuCenter = 0
+    private var uMenuHalf = 0
+    private var uMenuState = 0
+    private var uHoverRect = 0
+    private var uDwell = 0
+    private var uShowReticle = 0
 
     init {
         android.opengl.Matrix.setIdentityM(texMatrix, 0)
@@ -225,6 +272,7 @@ class CinemaScene {
         surfaceTexture = null
         program = 0
         texId = 0
+        menuTex = 0
         ready = false
         failed = false
         videoVisible = false
@@ -273,6 +321,13 @@ class CinemaScene {
         uHasVideo = GLES30.glGetUniformLocation(program, "uHasVideo")
         uTexMatrix = GLES30.glGetUniformLocation(program, "uTexMatrix")
         uVideo = GLES30.glGetUniformLocation(program, "uVideo")
+        uMenuTex = GLES30.glGetUniformLocation(program, "uMenuTex")
+        uMenuCenter = GLES30.glGetUniformLocation(program, "uMenuCenter")
+        uMenuHalf = GLES30.glGetUniformLocation(program, "uMenuHalf")
+        uMenuState = GLES30.glGetUniformLocation(program, "uMenuState")
+        uHoverRect = GLES30.glGetUniformLocation(program, "uHoverRect")
+        uDwell = GLES30.glGetUniformLocation(program, "uDwell")
+        uShowReticle = GLES30.glGetUniformLocation(program, "uShowReticle")
 
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
@@ -282,6 +337,18 @@ class CinemaScene {
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        val mids = IntArray(1)
+        GLES30.glGenTextures(1, mids, 0)
+        menuTex = mids[0]
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, menuTex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        menu.markDirty()
 
         val st = SurfaceTexture(texId)
         st.setOnFrameAvailableListener { frameAvailable.set(true) }
@@ -325,6 +392,15 @@ class CinemaScene {
         }
 
         System.arraycopy(if (trackingEnabled) rot else frozenRot, 0, usedRot, 0, 9)
+
+        menu.update(-usedRot[2], -usedRot[5], -usedRot[8], headingX, headingY, System.nanoTime())
+        val bmp = menu.bitmapIfDirty()
+        if (bmp != null) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, menuTex)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        }
         return true
     }
 
@@ -369,6 +445,17 @@ class CinemaScene {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
         GLES30.glUniform1i(uVideo, 0)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, menuTex)
+        GLES30.glUniform1i(uMenuTex, 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glUniform3f(uMenuCenter, VrMenu.DIST * headingX, VrMenu.DIST * headingY, VrMenu.CENTER_Z)
+        GLES30.glUniform2f(uMenuHalf, VrMenu.HALF_W, VrMenu.HALF_H)
+        GLES30.glUniform1i(uMenuState, menu.state)
+        GLES30.glUniform4f(uHoverRect, menu.hover[0], menu.hover[1], menu.hover[2], menu.hover[3])
+        GLES30.glUniform1f(uDwell, menu.dwell)
+        GLES30.glUniform1i(uShowReticle, if (menu.state != VrMenu.STATE_HIDDEN) 1 else 0)
     }
 
     /** eyeSign: -1 para o olho esquerdo, +1 para o direito. */

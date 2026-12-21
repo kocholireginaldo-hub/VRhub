@@ -1,6 +1,8 @@
 package com.vrhub.proto
 
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -70,6 +72,14 @@ class MainActivity : Activity() {
     private lateinit var headTracker: HeadTracker
     private lateinit var cinemaScene: CinemaScene
     private lateinit var videoPlayer: VideoPlayer
+    private lateinit var checkLoop: CheckBox
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val infoTicker = object : Runnable {
+        override fun run() {
+            refreshMenuInfo()
+            uiHandler.postDelayed(this, 500)
+        }
+    }
 
     private companion object {
         const val REQ_VIDEO = 1001
@@ -117,6 +127,7 @@ class MainActivity : Activity() {
         cinemaScene.onSurfaceReady = { s -> runOnUiThread { videoPlayer.attachSurface(s) } }
         videoPlayer.onVideoSize = { w, h -> cinemaScene.videoAspect = w.toFloat() / h.toFloat() }
         videoPlayer.onStarted = { cinemaScene.recenterRequested = true }
+        cinemaScene.menu.onAction = { act, value -> runOnUiThread { handleMenuAction(act, value) } }
         videoPlayer.onError = { msg ->
             runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
         }
@@ -316,7 +327,7 @@ class MainActivity : Activity() {
         CalibrationController.bindSeekBar(skK2, lblK2, -0.2f, 0.4f, cinemaScene.k2,
             { "Lente k2: %.2f".format(it) }) { cinemaScene.k2 = it }
 
-        val checkLoop = CheckBox(this).apply {
+        checkLoop = CheckBox(this).apply {
             text = "Repetir vídeo (loop)"
             setTextColor(Color.WHITE)
             textSize = 11f
@@ -569,6 +580,33 @@ class MainActivity : Activity() {
         cinemaScene.ipdMeters = params.separationPx / pxPerMm / 1000f
     }
 
+    private fun refreshMenuInfo() {
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        val vol = if (max > 0) cur.toFloat() / max.toFloat() else 0f
+        cinemaScene.menu.setInfo(
+            videoPlayer.positionMs(), videoPlayer.durationMs(),
+            videoPlayer.isPlayingNow(), videoPlayer.isLooping(), vol
+        )
+    }
+
+    private fun handleMenuAction(action: Int, value: Float) {
+        when (action) {
+            VrMenu.ACT_BACK -> videoPlayer.seekBy(-10_000)
+            VrMenu.ACT_FWD -> videoPlayer.seekBy(10_000)
+            VrMenu.ACT_PLAY -> videoPlayer.togglePlayPause()
+            VrMenu.ACT_LOOP -> checkLoop.isChecked = !checkLoop.isChecked
+            VrMenu.ACT_SEEK -> videoPlayer.seekToFraction(value)
+            VrMenu.ACT_VOLUME -> {
+                val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+                val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(value * max), 0)
+            }
+        }
+        refreshMenuInfo()
+    }
+
     private fun pickVideo() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -619,10 +657,12 @@ class MainActivity : Activity() {
         glView.onResume()
         headTracker.start()
         cinemaScene.currentSurface()?.let { videoPlayer.attachSurface(it) }
+        uiHandler.post(infoTicker)
     }
 
     override fun onPause() {
         super.onPause()
+        uiHandler.removeCallbacks(infoTicker)
         headTracker.stop()
         videoPlayer.pause()
         videoPlayer.detachSurface()
@@ -639,6 +679,8 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // REGRA DE ENTRADA: so o modo Cinema consome teclas/controle. No modo Jogo (futuro) este app
+        // nao pode consumir nada: a sobreposicao sera nao focalizavel e o controle vai direto ao jogo.
         if (cinemaScene.active) {
             when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN ->

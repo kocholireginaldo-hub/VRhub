@@ -93,6 +93,37 @@ class VideoPlayer(private val context: Context) {
         }
     }
 
+    fun isLooping(): Boolean = looping
+
+    fun positionMs(): Int {
+        val mp = player ?: return 0
+        if (!prepared) return 0
+        return try { mp.currentPosition } catch (e: Exception) { 0 }
+    }
+
+    fun durationMs(): Int {
+        val mp = player ?: return 0
+        if (!prepared) return 0
+        return try { mp.duration } catch (e: Exception) { 0 }
+    }
+
+    fun isPlayingNow(): Boolean {
+        val mp = player ?: return false
+        if (!prepared) return false
+        return try { mp.isPlaying } catch (e: Exception) { false }
+    }
+
+    fun seekToFraction(fraction: Float) {
+        val mp = player ?: return
+        if (!prepared) return
+        try {
+            val dur = mp.duration
+            if (dur > 0) mp.seekTo((dur * fraction.coerceIn(0f, 1f)).toLong(), MediaPlayer.SEEK_CLOSEST)
+        } catch (e: Exception) {
+            Log.w(TAG, "seekToFraction falhou", e)
+        }
+    }
+
     fun setLooping(enabled: Boolean) {
         looping = enabled
         try {
