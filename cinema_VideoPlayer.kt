@@ -21,6 +21,7 @@ class VideoPlayer(private val context: Context) {
     private var surface: Surface? = null
     private var pendingUri: Uri? = null
     private var prepared = false
+    private var looping = false
 
     var onVideoSize: ((Int, Int) -> Unit)? = null
     var onStarted: (() -> Unit)? = null
@@ -70,6 +71,7 @@ class VideoPlayer(private val context: Context) {
                     .build()
             )
             mp.setSurface(surface)
+            mp.isLooping = looping
             mp.setDataSource(context, uri)
             mp.setOnVideoSizeChangedListener { _, w, h ->
                 if (w > 0 && h > 0) onVideoSize?.invoke(w, h)
@@ -88,6 +90,15 @@ class VideoPlayer(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Falha ao abrir vídeo", e)
             onError?.invoke("Não foi possível abrir o vídeo")
+        }
+    }
+
+    fun setLooping(enabled: Boolean) {
+        looping = enabled
+        try {
+            player?.isLooping = enabled
+        } catch (e: Exception) {
+            Log.w(TAG, "loop falhou", e)
         }
     }
 

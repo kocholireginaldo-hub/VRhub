@@ -6,6 +6,9 @@ import android.opengl.GLES30
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
@@ -40,6 +43,9 @@ class CinemaScene {
             uniform vec2 uHalf;
             uniform float uTanHalf;
             uniform float uEyeX;
+            uniform float uInvR;
+            uniform float uK1;
+            uniform float uK2;
             uniform int uHasVideo;
             uniform mat4 uTexMatrix;
             uniform samplerExternalOES uVideo;
@@ -68,7 +74,10 @@ class CinemaScene {
                     discard;
                 }
 
-                vec2 off = p * 2.0 * uTanHalf;
+                vec2 q = p * 2.0;
+                float r2 = dot(q, q);
+                q *= (1.0 + uK1 * r2 + uK2 * r2 * r2);
+                vec2 off = q * uTanHalf;
                 off.x *= uWindowSize.x / uWindowSize.y;
                 vec3 dc = normalize(vec3(off.x - uEyeX / uDist, off.y, -1.0));
                 vec3 dw = vec3(dot(uR0, dc), dot(uR1, dc), dot(uR2, dc));
@@ -81,28 +90,58 @@ class CinemaScene {
                 vec3 upV = vec3(0.0, 0.0, 1.0);
 
                 vec3 color = vec3(0.0);
-                float denom = dot(dw, n);
-                if (abs(denom) > 0.00001) {
-                    float t = dot(center - origin, n) / denom;
-                    if (t > 0.0) {
-                        vec3 rel = origin + t * dw - center;
-                        float x = dot(rel, rightV) / uHalf.x;
-                        float y = dot(rel, upV) / uHalf.y;
-                        if (abs(x) <= 1.0 && abs(y) <= 1.0) {
-                            if (uHasVideo == 1) {
-                                vec2 su = vec2(x, y) * 0.5 + 0.5;
-                                vec2 tc = (uTexMatrix * vec4(su, 0.0, 1.0)).xy;
-                                color = texture(uVideo, tc).rgb;
-                            } else {
-                                float edge = min(1.0 - abs(x), 1.0 - abs(y));
-                                color = vec3(0.07, 0.08, 0.11);
-                                if (abs(x) < 0.004 || abs(y) < 0.004) {
-                                    color = vec3(0.25, 0.30, 0.40);
-                                }
-                                if (edge < 0.012) {
-                                    color = vec3(0.55, 0.65, 0.80);
-                                }
+                bool hit = false;
+                float x = 0.0;
+                float y = 0.0;
+
+                if (uInvR < 0.0001) {
+                    float denom = dot(dw, n);
+                    if (abs(denom) > 0.00001) {
+                        float t = dot(center - origin, n) / denom;
+                        if (t > 0.0) {
+                            vec3 rel = origin + t * dw - center;
+                            x = dot(rel, rightV) / uHalf.x;
+                            y = dot(rel, upV) / uHalf.y;
+                            hit = true;
+                        }
+                    }
+                } else {
+                    float R = 1.0 / uInvR;
+                    vec2 cc = (uDist - R) * uHeading;
+                    vec2 od = origin.xy - cc;
+                    vec2 dh = dw.xy;
+                    float qa = dot(dh, dh);
+                    if (qa > 0.00000001) {
+                        float qb = dot(dh, od);
+                        float qc = dot(od, od) - R * R;
+                        float disc = qb * qb - qa * qc;
+                        if (disc > 0.0) {
+                            float t = (-qb + sqrt(disc)) / qa;
+                            if (t > 0.0) {
+                                vec3 P = origin + t * dw;
+                                vec2 rel = P.xy - cc;
+                                float th = atan(dot(rel, rightV.xy), dot(rel, uHeading));
+                                x = R * th / uHalf.x;
+                                y = P.z / uHalf.y;
+                                hit = true;
                             }
+                        }
+                    }
+                }
+
+                if (hit && abs(x) <= 1.0 && abs(y) <= 1.0) {
+                    if (uHasVideo == 1) {
+                        vec2 su = vec2(x, y) * 0.5 + 0.5;
+                        vec2 tc = (uTexMatrix * vec4(su, 0.0, 1.0)).xy;
+                        color = texture(uVideo, tc).rgb;
+                    } else {
+                        float edge = min(1.0 - abs(x), 1.0 - abs(y));
+                        color = vec3(0.07, 0.08, 0.11);
+                        if (abs(x) < 0.004 || abs(y) < 0.004) {
+                            color = vec3(0.25, 0.30, 0.40);
+                        }
+                        if (edge < 0.012) {
+                            color = vec3(0.55, 0.65, 0.80);
                         }
                     }
                 }
@@ -114,7 +153,10 @@ class CinemaScene {
     @Volatile var active = false
     @Volatile var videoAspect = 16f / 9f
     @Volatile var screenDistance = 3.0f
-    @Volatile var screenWidth = 3.2f
+    @Volatile var screenAngleDeg = 120f
+    @Volatile var curvature = 0.5f
+    @Volatile var k1 = 0f
+    @Volatile var k2 = 0f
     @Volatile var fovDeg = 90f
     @Volatile var trackingEnabled = true
     @Volatile var recenterRequested = true
@@ -151,6 +193,9 @@ class CinemaScene {
     private var uHalf = 0
     private var uTanHalf = 0
     private var uEyeX = 0
+    private var uInvR = 0
+    private var uK1 = 0
+    private var uK2 = 0
     private var uHasVideo = 0
     private var uTexMatrix = 0
     private var uVideo = 0
@@ -222,6 +267,9 @@ class CinemaScene {
         uHalf = GLES30.glGetUniformLocation(program, "uHalf")
         uTanHalf = GLES30.glGetUniformLocation(program, "uTanHalf")
         uEyeX = GLES30.glGetUniformLocation(program, "uEyeX")
+        uInvR = GLES30.glGetUniformLocation(program, "uInvR")
+        uK1 = GLES30.glGetUniformLocation(program, "uK1")
+        uK2 = GLES30.glGetUniformLocation(program, "uK2")
         uHasVideo = GLES30.glGetUniformLocation(program, "uHasVideo")
         uTexMatrix = GLES30.glGetUniformLocation(program, "uTexMatrix")
         uVideo = GLES30.glGetUniformLocation(program, "uVideo")
@@ -280,6 +328,26 @@ class CinemaScene {
         return true
     }
 
+    /** Meia largura da tela (em metros ao longo da superfície) para o ângulo horizontal pedido. */
+    private fun computeHalfWidth(): Float {
+        val d = screenDistance.toDouble()
+        val target = Math.toRadians(screenAngleDeg / 2.0)
+        if (curvature < 0.01f) return (d * tan(target)).toFloat()
+        val r = d / curvature
+        var lo = 0.0
+        var hi = Math.PI * 0.95
+        repeat(40) {
+            val mid = (lo + hi) / 2.0
+            val ang = atan2(r * sin(mid), d - r + r * cos(mid))
+            if (ang < target) {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        return (r * (lo + hi) / 2.0).toFloat()
+    }
+
     fun setCommonUniforms(p: CalibrationParams) {
         GLES30.glUseProgram(program)
         GLES30.glUniform1i(uMaskShape, p.maskShape)
@@ -289,8 +357,11 @@ class CinemaScene {
         GLES30.glUniform3f(uR2, usedRot[6], usedRot[7], usedRot[8])
         GLES30.glUniform2f(uHeading, headingX, headingY)
         GLES30.glUniform1f(uDist, screenDistance)
-        val halfW = screenWidth / 2f
+        val halfW = computeHalfWidth()
         val halfH = halfW / videoAspect
+        GLES30.glUniform1f(uInvR, if (curvature < 0.01f) 0f else curvature / screenDistance)
+        GLES30.glUniform1f(uK1, k1)
+        GLES30.glUniform1f(uK2, k2)
         GLES30.glUniform2f(uHalf, halfW, halfH)
         GLES30.glUniform1f(uTanHalf, tan(Math.toRadians(fovDeg / 2.0)).toFloat())
         GLES30.glUniform1i(uHasVideo, if (videoVisible) 1 else 0)

@@ -288,12 +288,42 @@ class MainActivity : Activity() {
         CalibrationController.bindSeekBar(skDist, lblDist, 1.5f, 15f, cinemaScene.screenDistance,
             { "Tela: distância %.1f m".format(it) }) { cinemaScene.screenDistance = it }
 
-        val lblWidth = label()
-        val skWidth = seek()
-        col.addView(lblWidth)
-        col.addView(skWidth)
-        CalibrationController.bindSeekBar(skWidth, lblWidth, 1f, 15f, cinemaScene.screenWidth,
-            { "Tela: largura %.1f m".format(it) }) { cinemaScene.screenWidth = it }
+        val lblAngle = label()
+        val skAngle = seek()
+        col.addView(lblAngle)
+        col.addView(skAngle)
+        CalibrationController.bindSeekBar(skAngle, lblAngle, 40f, 150f, cinemaScene.screenAngleDeg,
+            { "Tela: tamanho %.0f°".format(it) }) { cinemaScene.screenAngleDeg = it }
+
+        val lblCurve = label()
+        val skCurve = seek()
+        col.addView(lblCurve)
+        col.addView(skCurve)
+        CalibrationController.bindSeekBar(skCurve, lblCurve, 0f, 1f, cinemaScene.curvature,
+            { "Tela: curvatura %.0f%%".format(it * 100f) }) { cinemaScene.curvature = it }
+
+        val lblK1 = label()
+        val skK1 = seek()
+        col.addView(lblK1)
+        col.addView(skK1)
+        CalibrationController.bindSeekBar(skK1, lblK1, -0.3f, 0.6f, cinemaScene.k1,
+            { "Lente k1: %.2f".format(it) }) { cinemaScene.k1 = it }
+
+        val lblK2 = label()
+        val skK2 = seek()
+        col.addView(lblK2)
+        col.addView(skK2)
+        CalibrationController.bindSeekBar(skK2, lblK2, -0.2f, 0.4f, cinemaScene.k2,
+            { "Lente k2: %.2f".format(it) }) { cinemaScene.k2 = it }
+
+        val checkLoop = CheckBox(this).apply {
+            text = "Repetir vídeo (loop)"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            isChecked = false
+            setOnCheckedChangeListener { _, checked -> videoPlayer.setLooping(checked) }
+        }
+        col.addView(checkLoop)
 
         val lblFov = label()
         val skFov = seek()
