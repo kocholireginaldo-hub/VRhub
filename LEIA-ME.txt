@@ -1,3 +1,5 @@
-VR Hub v1.4.0 - Launcher em VR
-O app abre no Launcher (grade de videos). Olhar e segurar a bolinha para escolher. Menu do video: olhar para baixo.
-Permissao de videos pedida na primeira abertura.
+VR Hub v1.5.0
+Novidades: divisao central rigida (caixinha no painel, ligada), referencia completa da cabeca (funciona deitado/reclinado),
+item Recentrar no menu de olhar para baixo (segure ~2 s: pausa, contagem de 5 s, recentraliza, fecha o menu e volta a tocar).
+Cinema: tela com 130 graus por padrao. Launcher: grade de videos pelo olhar.
+Detalhes e decisoes: PROJECT_STATE.md

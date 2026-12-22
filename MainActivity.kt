@@ -72,6 +72,8 @@ class MainActivity : Activity() {
     private lateinit var radioCircle: RadioButton
     private lateinit var radioRounded: RadioButton
     private lateinit var checkLeftFirst: CheckBox
+    private lateinit var checkDivider: CheckBox
+    private var wasPlayingBeforeRecenter = false
 
     // Cinema
     private lateinit var headTracker: HeadTracker
@@ -137,6 +139,18 @@ class MainActivity : Activity() {
         videoPlayer.onStarted = { cinemaScene.recenterRequested = true }
         cinemaScene.menu.onAction = { act, value -> runOnUiThread { handleMenuAction(act, value) } }
         cinemaScene.launcher.onAction = { act, index -> runOnUiThread { handleLauncherAction(act, index) } }
+        cinemaScene.countdown.onStarted = {
+            runOnUiThread {
+                wasPlayingBeforeRecenter = videoPlayer.isPlayingNow()
+                videoPlayer.pause()
+            }
+        }
+        cinemaScene.countdown.onFinished = {
+            runOnUiThread {
+                if (wasPlayingBeforeRecenter) videoPlayer.play()
+                wasPlayingBeforeRecenter = false
+            }
+        }
         cinemaScene.launcher.onNeedThumbs = { list ->
             for (item in list) {
                 thumbExecutor.execute {
@@ -501,6 +515,19 @@ class MainActivity : Activity() {
         }
         col.addView(checkLeftFirst)
 
+        // Linha central rígida (isolamento estereoscópico)
+        checkDivider = CheckBox(this).apply {
+            text = "Divisão central rígida"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            isChecked = params.centerDivider
+            setOnCheckedChangeListener { _, isChecked ->
+                params.centerDivider = isChecked
+                pushParams()
+            }
+        }
+        col.addView(checkDivider)
+
         // Info densidade
         col.addView(TextView(this).apply {
             text = "px/mm: %.2f".format(pxPerMm)
@@ -576,6 +603,7 @@ class MainActivity : Activity() {
         labelScaleR.text = "Escala Dir: %.3f".format(params.scaleRight)
         if (params.maskShape == 0) radioCircle.isChecked = true else radioRounded.isChecked = true
         checkLeftFirst.isChecked = params.drawLeftFirst
+        checkDivider.isChecked = params.centerDivider
     }
 
     private fun applyPreset(ipdMm: Float) {
@@ -589,6 +617,7 @@ class MainActivity : Activity() {
         preset.scaleRight = params.scaleRight
         preset.maskShape = params.maskShape
         preset.drawLeftFirst = params.drawLeftFirst
+        preset.centerDivider = params.centerDivider
         params = preset
         syncUi()
         pushParams()
@@ -600,6 +629,7 @@ class MainActivity : Activity() {
     }
 
     private fun showLauncher() {
+        cinemaScene.countdown.cancel()
         videoPlayer.pause()
         cinemaScene.menu.hide()
         cinemaScene.launcherMode = true
@@ -684,6 +714,7 @@ class MainActivity : Activity() {
     private fun handleMenuAction(action: Int, value: Float) {
         when (action) {
             VrMenu.ACT_HOME -> showLauncher()
+            VrMenu.ACT_RECENTER -> cinemaScene.requestRecenterCountdown()
             VrMenu.ACT_BACK -> videoPlayer.seekBy(-10_000)
             VrMenu.ACT_FWD -> videoPlayer.seekBy(10_000)
             VrMenu.ACT_PLAY -> videoPlayer.togglePlayPause()

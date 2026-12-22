@@ -15,7 +15,8 @@ data class CalibrationParams(
     var scaleRight: Float = 1.0f,
     var maskShape: Int = 0,          // 0 = círculo, 1 = rounded rect
     var cornerRadiusPx: Float = 40f,
-    var drawLeftFirst: Boolean = true
+    var drawLeftFirst: Boolean = true,
+    var centerDivider: Boolean = true
 ) {
     companion object {
         const val DEFAULT_WINDOW_DIAMETER_PX = 780f
@@ -45,7 +46,8 @@ data class CalibrationParams(
                 scaleRight = 1.0f,
                 maskShape = 1,
                 cornerRadiusPx = 40f,
-                drawLeftFirst = true
+                drawLeftFirst = true,
+                centerDivider = true
             )
         }
     }
@@ -53,6 +55,6 @@ data class CalibrationParams(
     fun copyOf(): CalibrationParams = CalibrationParams(
         scale, separationPx, verticalOffsetPx,
         windowWidthPx, windowHeightPx, overlapPx,
-        scaleLeft, scaleRight, maskShape, cornerRadiusPx, drawLeftFirst
+        scaleLeft, scaleRight, maskShape, cornerRadiusPx, drawLeftFirst, centerDivider
     )
 }

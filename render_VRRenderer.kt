@@ -32,6 +32,7 @@ class VRRenderer : GLSurfaceView.Renderer {
     @Volatile
     var cinema: CinemaScene? = null
     private var cinemaOn = false
+    private var dividerOn = false
 
     private var program = 0
     private var aPosition = 0
@@ -147,6 +148,9 @@ class VRRenderer : GLSurfaceView.Renderer {
         val rightW = p.windowWidthPx * p.scale * p.scaleRight
         val rightH = p.windowHeightPx * p.scale * p.scaleRight
 
+        dividerOn = p.centerDivider
+        if (dividerOn) GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+
         if (p.drawLeftFirst) {
             drawEye(leftCenterX, centerY, leftW, leftH, -1f)
             drawEye(rightCenterX, centerY, rightW, rightH, 1f)
@@ -155,12 +159,23 @@ class VRRenderer : GLSurfaceView.Renderer {
             drawEye(leftCenterX, centerY, leftW, leftH, -1f)
         }
 
+        if (dividerOn) GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+
         GLES30.glDisableVertexAttribArray(aPosition)
         GLES30.glDisableVertexAttribArray(aTexCoord)
         updateFps(frameStart)
     }
 
     private fun drawEye(cx: Float, cy: Float, width: Float, height: Float, eyeSign: Float) {
+        if (dividerOn) {
+            // Linha central inviolável: cada olho só desenha na sua metade física da tela
+            val half = screenWidth / 2
+            if (eyeSign < 0f) {
+                GLES30.glScissor(0, 0, half, screenHeight)
+            } else {
+                GLES30.glScissor(half, 0, screenWidth - half, screenHeight)
+            }
+        }
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, cx, cy, 0f)
         Matrix.scaleM(modelMatrix, 0, width, height, 1f)

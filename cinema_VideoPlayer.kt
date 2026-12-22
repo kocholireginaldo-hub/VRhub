@@ -143,6 +143,16 @@ class VideoPlayer(private val context: Context) {
         }
     }
 
+    fun play() {
+        val mp = player ?: return
+        if (!prepared) return
+        try {
+            if (!mp.isPlaying) mp.start()
+        } catch (e: Exception) {
+            Log.w(TAG, "play falhou", e)
+        }
+    }
+
     fun pause() {
         val mp = player ?: return
         if (!prepared) return

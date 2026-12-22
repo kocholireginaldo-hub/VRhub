@@ -39,7 +39,9 @@ class CinemaScene {
             uniform vec3 uR0;
             uniform vec3 uR1;
             uniform vec3 uR2;
-            uniform vec2 uHeading;
+            uniform vec3 uF;
+            uniform vec3 uRt;
+            uniform vec3 uUp;
             uniform float uDist;
             uniform vec2 uHalf;
             uniform float uTanHalf;
@@ -59,6 +61,8 @@ class CinemaScene {
             uniform vec4 uHoverRect;
             uniform float uDwell;
             uniform int uShowReticle;
+            uniform sampler2D uHudTex;
+            uniform int uHudOn;
 
             float sdCircle(vec2 p, float r) {
                 return length(p) - r;
@@ -93,11 +97,11 @@ class CinemaScene {
                 vec3 dw = vec3(dot(uR0, dc), dot(uR1, dc), dot(uR2, dc));
                 vec3 origin = uEyeX * vec3(uR0.x, uR1.x, uR2.x);
 
-                vec3 fh = vec3(uHeading, 0.0);
+                vec3 fh = uF;
                 vec3 center = uDist * fh;
                 vec3 n = -fh;
-                vec3 rightV = vec3(fh.y, -fh.x, 0.0);
-                vec3 upV = vec3(0.0, 0.0, 1.0);
+                vec3 rightV = uRt;
+                vec3 upV = uUp;
 
                 vec3 color = vec3(0.0);
                 bool hit = false;
@@ -117,9 +121,11 @@ class CinemaScene {
                     }
                 } else {
                     float R = 1.0 / uInvR;
-                    vec2 cc = (uDist - R) * uHeading;
-                    vec2 od = origin.xy - cc;
-                    vec2 dh = dw.xy;
+                    vec3 oB = vec3(dot(origin, uF), dot(origin, uRt), dot(origin, uUp));
+                    vec3 dB = vec3(dot(dw, uF), dot(dw, uRt), dot(dw, uUp));
+                    vec2 cc = vec2(uDist - R, 0.0);
+                    vec2 od = oB.xy - cc;
+                    vec2 dh = dB.xy;
                     float qa = dot(dh, dh);
                     if (qa > 0.00000001) {
                         float qb = dot(dh, od);
@@ -128,9 +134,9 @@ class CinemaScene {
                         if (disc > 0.0) {
                             float t = (-qb + sqrt(disc)) / qa;
                             if (t > 0.0) {
-                                vec3 P = origin + t * dw;
+                                vec3 P = oB + t * dB;
                                 vec2 rel = P.xy - cc;
-                                float th = atan(dot(rel, rightV.xy), dot(rel, uHeading));
+                                float th = atan(rel.y, rel.x);
                                 x = R * th / uHalf.x;
                                 y = P.z / uHalf.y;
                                 hit = true;
@@ -196,6 +202,16 @@ class CinemaScene {
                         color = vec3(1.0, 0.9, 0.2);
                     }
                 }
+                if (uHudOn == 1) {
+                    float hw = 0.84;
+                    float hh = hw * uWindowSize.x / uWindowSize.y / 4.0;
+                    float hu = vTexCoord.x - (0.5 - hw * 0.5);
+                    float hv = vTexCoord.y - (0.72 - hh * 0.5);
+                    if (hu >= 0.0 && hu <= hw && hv >= 0.0 && hv <= hh) {
+                        vec4 hc = texture(uHudTex, vec2(hu / hw, 1.0 - hv / hh));
+                        color = color * (1.0 - hc.a) + hc.rgb;
+                    }
+                }
                 fragColor = vec4(color, alpha);
             }
         """.trimIndent()
@@ -204,7 +220,7 @@ class CinemaScene {
     @Volatile var active = false
     @Volatile var videoAspect = 16f / 9f
     @Volatile var screenDistance = 3.0f
-    @Volatile var screenAngleDeg = 120f
+    @Volatile var screenAngleDeg = 130f
     @Volatile var curvature = 0.5f
     @Volatile var k1 = 0f
     @Volatile var k2 = 0f
@@ -236,8 +252,17 @@ class CinemaScene {
     private val rot = FloatArray(9)
     private val frozenRot = FloatArray(9)
     private val usedRot = FloatArray(9)
-    private var headingX = 0f
-    private var headingY = 1f
+    // Base da referência da cabeça (no mundo): frente, direita e cima
+    private val basisF = floatArrayOf(0f, 1f, 0f)
+    private val basisR = floatArrayOf(1f, 0f, 0f)
+    private val basisU = floatArrayOf(0f, 0f, 1f)
+    private val menuCenterWorld = FloatArray(3)
+
+    val countdown = RecenterCountdown()
+    @Volatile private var pendingCountdown = false
+    private var hudTex = 0
+    private var uHudTex = 0
+    private var uHudOn = 0
 
     private var uMVP = 0
     private var uMaskShape = 0
@@ -246,7 +271,9 @@ class CinemaScene {
     private var uR0 = 0
     private var uR1 = 0
     private var uR2 = 0
-    private var uHeading = 0
+    private var uF = 0
+    private var uRt = 0
+    private var uUp = 0
     private var uDist = 0
     private var uHalf = 0
     private var uTanHalf = 0
@@ -294,6 +321,7 @@ class CinemaScene {
         texId = 0
         menuTex = 0
         launcherTex = 0
+        hudTex = 0
         ready = false
         failed = false
         videoVisible = false
@@ -331,7 +359,11 @@ class CinemaScene {
         uR0 = GLES30.glGetUniformLocation(program, "uR0")
         uR1 = GLES30.glGetUniformLocation(program, "uR1")
         uR2 = GLES30.glGetUniformLocation(program, "uR2")
-        uHeading = GLES30.glGetUniformLocation(program, "uHeading")
+        uF = GLES30.glGetUniformLocation(program, "uF")
+        uRt = GLES30.glGetUniformLocation(program, "uRt")
+        uUp = GLES30.glGetUniformLocation(program, "uUp")
+        uHudTex = GLES30.glGetUniformLocation(program, "uHudTex")
+        uHudOn = GLES30.glGetUniformLocation(program, "uHudOn")
         uDist = GLES30.glGetUniformLocation(program, "uDist")
         uHalf = GLES30.glGetUniformLocation(program, "uHalf")
         uTanHalf = GLES30.glGetUniformLocation(program, "uTanHalf")
@@ -379,9 +411,19 @@ class CinemaScene {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        val hids = IntArray(1)
+        GLES30.glGenTextures(1, hids, 0)
+        hudTex = hids[0]
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hudTex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         menu.markDirty()
         launcher.markDirty()
+        countdown.markDirty()
 
         val st = SurfaceTexture(texId)
         st.setOnFrameAvailableListener { frameAvailable.set(true) }
@@ -412,23 +454,28 @@ class CinemaScene {
         val h = head
         if (h != null) h.copyRotation(rot) else setIdentity(rot)
 
+        val now = System.nanoTime()
+        val dt = if (lastFrameNs == 0L) 0f else minOf(0.1f, (now - lastFrameNs) / 1_000_000_000f)
+        lastFrameNs = now
+
+        if (pendingCountdown) {
+            pendingCountdown = false
+            if (!launcherMode && !countdown.running) {
+                menu.hide()
+                countdown.start()
+            }
+        }
+        if (countdown.running && countdown.update(dt)) {
+            recenterRequested = true
+        }
+
         if (recenterRequested) {
             recenterRequested = false
-            val fx = -rot[2]
-            val fy = -rot[5]
-            val n = sqrt(fx * fx + fy * fy)
-            if (n > 0.2f) {
-                headingX = fx / n
-                headingY = fy / n
-            }
+            computeBasis(rot)
             System.arraycopy(rot, 0, frozenRot, 0, 9)
         }
 
         System.arraycopy(if (trackingEnabled) rot else frozenRot, 0, usedRot, 0, 9)
-
-        val now = System.nanoTime()
-        val dt = if (lastFrameNs == 0L) 0f else minOf(0.1f, (now - lastFrameNs) / 1_000_000_000f)
-        lastFrameNs = now
 
         if (launcherMode) {
             if (gazeOnScreen(gaze)) {
@@ -444,12 +491,29 @@ class CinemaScene {
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             }
         } else {
-            menu.update(-usedRot[2], -usedRot[5], -usedRot[8], headingX, headingY, now)
+            if (!countdown.running) {
+                val fx = -usedRot[2]
+                val fy = -usedRot[5]
+                val fz = -usedRot[8]
+                menu.update(
+                    dot3(fx, fy, fz, basisF),
+                    dot3(fx, fy, fz, basisR),
+                    dot3(fx, fy, fz, basisU),
+                    now
+                )
+            }
             val bmp = menu.bitmapIfDirty()
             if (bmp != null) {
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, menuTex)
                 GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+            val hb = countdown.bitmapIfDirty()
+            if (hb != null) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hudTex)
+                GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, hb, 0)
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             }
         }
@@ -476,42 +540,99 @@ class CinemaScene {
         return (r * (lo + hi) / 2.0).toFloat()
     }
 
+    private fun dot3(x: Float, y: Float, z: Float, v: FloatArray): Float =
+        x * v[0] + y * v[1] + z * v[2]
+
+    /**
+     * Fixa a referência da cabeça: frente = olhar atual; cima = cima do aparelho (com leve
+     * "encaixe" na vertical real quando a inclinação lateral é pequena). Funciona também
+     * deitado ou reclinado, pois não depende de o olhar estar na horizontal.
+     */
+    private fun computeBasis(r: FloatArray) {
+        val fx = -r[2]
+        val fy = -r[5]
+        val fz = -r[8]
+        var ux = r[1]
+        var uy = r[4]
+        var uz = r[7]
+
+        if (kotlin.math.abs(fz) < 0.85f) {
+            var gx = -fz * fx
+            var gy = -fz * fy
+            var gz = 1f - fz * fz
+            val gn = sqrt(gx * gx + gy * gy + gz * gz)
+            if (gn > 0.0001f) {
+                gx /= gn
+                gy /= gn
+                gz /= gn
+                if (gx * ux + gy * uy + gz * uz > 0.978f) {
+                    ux = gx
+                    uy = gy
+                    uz = gz
+                }
+            }
+        }
+        val d = ux * fx + uy * fy + uz * fz
+        ux -= d * fx
+        uy -= d * fy
+        uz -= d * fz
+        val un = sqrt(ux * ux + uy * uy + uz * uz)
+        if (un < 0.0001f) return
+        ux /= un
+        uy /= un
+        uz /= un
+
+        basisF[0] = fx
+        basisF[1] = fy
+        basisF[2] = fz
+        basisU[0] = ux
+        basisU[1] = uy
+        basisU[2] = uz
+        // direita = frente x cima
+        basisR[0] = fy * uz - fz * uy
+        basisR[1] = fz * ux - fx * uz
+        basisR[2] = fx * uy - fy * ux
+    }
+
+    /** Pede a contagem regressiva de recentralização (seguro chamar de qualquer thread). */
+    fun requestRecenterCountdown() {
+        pendingCountdown = true
+    }
+
     /** Onde o olhar (centro da janela) toca a tela virtual, em [-1, 1]; false se não toca. */
     private fun gazeOnScreen(out: FloatArray): Boolean {
         val fx = -usedRot[2]
         val fy = -usedRot[5]
         val fz = -usedRot[8]
+        val ga = dot3(fx, fy, fz, basisF)
+        val gb = dot3(fx, fy, fz, basisR)
+        val gc = dot3(fx, fy, fz, basisU)
         val halfW = computeHalfWidth()
         val halfH = halfW / videoAspect
         val d = screenDistance
         if (curvature < 0.01f) {
-            val fd = fx * headingX + fy * headingY
-            if (fd <= 0.05f) return false
-            val t = d / fd
-            val relx = t * fx - d * headingX
-            val rely = t * fy - d * headingY
-            out[0] = (relx * headingY - rely * headingX) / halfW
-            out[1] = (t * fz) / halfH
+            if (ga <= 0.05f) return false
+            val t = d / ga
+            out[0] = (t * gb) / halfW
+            out[1] = (t * gc) / halfH
             return true
         }
         val r = d / curvature
-        val ccx = (d - r) * headingX
-        val ccy = (d - r) * headingY
+        val ccx = d - r
         val odx = -ccx
-        val ody = -ccy
-        val a = fx * fx + fy * fy
+        val a = ga * ga + gb * gb
         if (a < 0.00000001f) return false
-        val b = fx * odx + fy * ody
-        val cq = odx * odx + ody * ody - r * r
+        val b = ga * odx
+        val cq = odx * odx - r * r
         val disc = b * b - a * cq
         if (disc <= 0f) return false
         val t = (-b + sqrt(disc)) / a
         if (t <= 0f) return false
-        val rx = t * fx - ccx
-        val ry = t * fy - ccy
-        val th = atan2(rx * headingY - ry * headingX, rx * headingX + ry * headingY)
+        val relx = t * ga - ccx
+        val rely = t * gb
+        val th = atan2(rely, relx)
         out[0] = r * th / halfW
-        out[1] = (t * fz) / halfH
+        out[1] = (t * gc) / halfH
         return true
     }
 
@@ -522,7 +643,9 @@ class CinemaScene {
         GLES30.glUniform3f(uR0, usedRot[0], usedRot[1], usedRot[2])
         GLES30.glUniform3f(uR1, usedRot[3], usedRot[4], usedRot[5])
         GLES30.glUniform3f(uR2, usedRot[6], usedRot[7], usedRot[8])
-        GLES30.glUniform2f(uHeading, headingX, headingY)
+        GLES30.glUniform3f(uF, basisF[0], basisF[1], basisF[2])
+        GLES30.glUniform3f(uRt, basisR[0], basisR[1], basisR[2])
+        GLES30.glUniform3f(uUp, basisU[0], basisU[1], basisU[2])
         GLES30.glUniform1f(uDist, screenDistance)
         val halfW = computeHalfWidth()
         val halfH = halfW / videoAspect
@@ -541,7 +664,10 @@ class CinemaScene {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, menuTex)
         GLES30.glUniform1i(uMenuTex, 1)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glUniform3f(uMenuCenter, VrMenu.DIST * headingX, VrMenu.DIST * headingY, VrMenu.CENTER_Z)
+        for (i in 0 until 3) {
+            menuCenterWorld[i] = VrMenu.DIST * basisF[i] + VrMenu.CENTER_Z * basisU[i]
+        }
+        GLES30.glUniform3f(uMenuCenter, menuCenterWorld[0], menuCenterWorld[1], menuCenterWorld[2])
         GLES30.glUniform2f(uMenuHalf, VrMenu.HALF_W, VrMenu.HALF_H)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, launcherTex)
@@ -554,11 +680,17 @@ class CinemaScene {
             GLES30.glUniform1f(uDwell, launcher.dwell)
             GLES30.glUniform1i(uShowReticle, 1)
         } else {
-            GLES30.glUniform1i(uMenuState, menu.state)
+            val counting = countdown.running
+            GLES30.glUniform1i(uMenuState, if (counting) 0 else menu.state)
             GLES30.glUniform4f(uHoverRect, menu.hover[0], menu.hover[1], menu.hover[2], menu.hover[3])
             GLES30.glUniform1f(uDwell, menu.dwell)
-            GLES30.glUniform1i(uShowReticle, if (menu.state != VrMenu.STATE_HIDDEN) 1 else 0)
+            GLES30.glUniform1i(uShowReticle, if (!counting && menu.state != VrMenu.STATE_HIDDEN) 1 else 0)
         }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hudTex)
+        GLES30.glUniform1i(uHudTex, 3)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glUniform1i(uHudOn, if (!launcherMode && countdown.running) 1 else 0)
     }
 
     /** eyeSign: -1 para o olho esquerdo, +1 para o direito. */

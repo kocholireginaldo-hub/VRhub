@@ -1,6 +1,6 @@
 # PROJECT_STATE - VR Hub (Android, VR Box G10 + Galaxy S24 Ultra)
 
-Ultima atualizacao: v1.4.0 (Launcher em VR). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
+Ultima atualizacao: v1.5.0 (divisao central rigida, referencia completa da cabeca, recentralizacao por contagem). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
 
 ## Arquitetura (decisoes)
 - Kotlin + OpenGL ES 3.0, shaders proprios. Sem Cardboard SDK / Unity (mais flexibilidade para calibracao).
@@ -11,6 +11,13 @@ Ultima atualizacao: v1.4.0 (Launcher em VR). Responsavel tecnico: Claude. Execut
 - Menu pelo olhar: olhar para baixo mostra "Menu"; segurar a bolinha ~1,6 s ativa. Itens: Inicio, barra de progresso, -10s, tocar/pausar, +10s, loop, volume, X.
 - Launcher (v1.4): abre ao iniciar o app; grade de videos do aparelho (MediaStore + miniaturas), paginas, "Escolher arquivo" e "Calibracao"; selecao pelo olhar (segurar ~1,4 s). Permissao de leitura de videos pedida na primeira abertura.
 
+## Decisoes v1.5.0 (ideias trazidas do Grok/Gemini, revisadas e consolidadas por Claude)
+1. Divisao central rigida: cada olho e recortado (GL_SCISSOR_TEST) na sua metade fisica da tela, em TODOS os modos (calibracao, launcher, cinema). Opcao "Divisao central rigida" no painel (padrao LIGADA; salva no perfil). Desligada, volta o comportamento antigo (janelas podem se sobrepor; "Sobreposicao" e "Esq. primeiro" so tem efeito visivel assim). O head tracking continua olhando "para dentro" do espaco virtual: o recorte e so no framebuffer fisico.
+2. Escala ancorada no centro de cada lente: JA era assim (janela centrada em +-separacao/2; escala e separacao sao ajustes independentes). Padrao do Cinema subiu para 130 graus. Curvatura vertical: NAO implementada (ajuste opcional futuro, se o entortamento ao olhar para cima/baixo incomodar).
+3. Recentralizacao por contagem regressiva: item "Recentrar" (icone de olho) no menu de olhar para baixo, ativado segurando ~2 s. Pausa o video, mostra contagem de 5 s fixa na frente do olhar ("Olhe para frente na posicao desejada"), no zero salva a nova referencia, fecha o menu e retoma o play se estava tocando. Logica separada em ui_RecenterCountdown.kt (sem OpenGL) e menu com modo compacto (VrMenu.compact: Recentrar + Parar) para o modo Jogo.
+- Referencia da cabeca: ao recentralizar guarda frente/direita/cima completos (nao so a direcao horizontal). Funciona deitado/reclinado. Com inclinacao lateral pequena (<12 graus) a vertical "encaixa" na gravidade.
+- O menu pelo olhar agora usa a referencia da cabeca (olhar para baixo = abaixo da referencia).
+
 ## REGRA DE ENTRADA (controles)
 - Modo Cinema/Launcher: o app consome o controle Bluetooth (A play/pausa, L1/R1 -/+10s, Y recentraliza; volume = volume do sistema).
 - Modo Jogo (futuro): o app NAO pode consumir nenhuma tecla. A sobreposicao VR sera nao focalizavel/nao tocavel e o controle vai direto ao jogo.
@@ -18,16 +25,18 @@ Ultima atualizacao: v1.4.0 (Launcher em VR). Responsavel tecnico: Claude. Execut
 ## Funcionalidades
 - Validado no aparelho: estereo + calibracao (v1.0), correcao de centro/camera (v1.0.1), Cinema basico com rastreamento e video (v1.1), tela imensa + curvatura + controle Bluetooth (v1.2).
 - Validado: menu pelo olhar (v1.3).
-- Aguardando teste: Launcher (v1.4), correcao de lente k1/k2, loop.
+- Validado: Launcher (v1.4).
+- Aguardando teste: v1.5 (divisao central, recentralizar com contagem, referencia completa), correcao de lente k1/k2, loop.
 - Nao implementado: lista de apps/jogos no launcher, captura de apps (MediaProjection), jogos/emuladores, profundidade 2D->3D, assinatura fixa do APK, release estavel.
 
 ## Tarefas
 - GRK-001 (prototipo estereo): integrada. GRK-002 (projeto plano): integrada, corrigida por Claude.
 - Cinema v1.1 a v1.4 (menu, launcher): escritas por Claude diretamente.
-- GRK-003 (prototipo de captura de app + sobreposicao VR nao focalizavel, MediaProjection): DELEGADA ao Grok, aguardando resultado.
+- GRK-003 (captura de app + sobreposicao VR nao focalizavel): entregue pelo Grok; REVISADO por Claude, NAO integrado ainda. Correcoes necessarias: catch (_: Exception) nao compila no Kotlin 1.9.24; falta setDefaultBufferSize na SurfaceTexture; superficie recriada deixa a captura congelada; sobreposicao ignora a calibracao salva; menu do Cinema nao pode aparecer sobre o jogo (usar VrMenu.compact); fluxo de 'um unico app' exige o jogo ja aberto. Integracao prevista para a v1.6.
 
 ## Problemas conhecidos / observacoes
 - Leve entortamento ao olhar para cima/baixo (a tela so curva na horizontal). Candidato: curvatura vertical.
+- Launcher abre direto ao iniciar o app; pastas de videos e organizacao do Cinema sao melhorias planejadas.
 - Sem correcao de distorcao de lente por padrao (k1/k2 ajustaveis manualmente).
 - APKs de teste nao tem assinatura fixa: desinstalar o app antigo antes de instalar o novo.
 - Menu pelo olhar nao funciona com "Rastrear cabeca" desligado.
@@ -35,6 +44,6 @@ Ultima atualizacao: v1.4.0 (Launcher em VR). Responsavel tecnico: Claude. Execut
 
 ## Proximos passos
 1. Testar menu pelo olhar e ajustes do Cinema no visor.
-2. Integrar resultado do GRK-003 (revisar, compilar, testar no aparelho).
+2. Integrar GRK-003 corrigido (v1.6) e testar no aparelho.
 3. Lista de apps/jogos no launcher e abertura em modo Jogo.
 4. Profundidade 2D->3D e emuladores (experimental). Assinatura fixa e releases.

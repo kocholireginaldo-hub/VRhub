@@ -29,6 +29,8 @@ class VrMenu {
         const val ACT_SEEK = 7
         const val ACT_VOLUME = 8
         const val ACT_HOME = 9
+        const val ACT_RECENTER = 10
+        const val ACT_STOP = 11
 
         const val TEX_W = 1024
         const val TEX_H = 512
@@ -37,22 +39,33 @@ class VrMenu {
         const val HALF_W = 1.2f
         const val HALF_H = 0.6f
         const val DWELL_S = 1.6f
+        const val RECENTER_DWELL_S = 2.0f
         private const val LOOK_DOWN_ON = -0.42f
         private const val LOOK_DOWN_OFF = -0.20f
     }
 
-    private class El(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float)
+    private class El(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float, val dwellS: Float = DWELL_S)
 
     private val menuButton = El(ACT_MENU, 0.30f, 0.30f, 0.40f, 0.40f)
     private val openElements = listOf(
         El(ACT_CLOSE, 0.88f, 0.03f, 0.10f, 0.17f),
         El(ACT_HOME, 0.03f, 0.03f, 0.20f, 0.17f),
+        El(ACT_RECENTER, 0.60f, 0.03f, 0.26f, 0.17f, RECENTER_DWELL_S),
         El(ACT_SEEK, 0.06f, 0.28f, 0.88f, 0.12f),
         El(ACT_BACK, 0.05f, 0.54f, 0.18f, 0.20f),
         El(ACT_PLAY, 0.26f, 0.54f, 0.26f, 0.20f),
         El(ACT_FWD, 0.55f, 0.54f, 0.18f, 0.20f),
         El(ACT_LOOP, 0.76f, 0.54f, 0.19f, 0.20f),
         El(ACT_VOLUME, 0.30f, 0.82f, 0.64f, 0.10f)
+    )
+
+    /** Menu compacto (modo Jogo): apenas Recentralizar e Parar. */
+    @Volatile var compact = false
+
+    private val compactElements = listOf(
+        El(ACT_CLOSE, 0.88f, 0.03f, 0.10f, 0.17f),
+        El(ACT_RECENTER, 0.08f, 0.32f, 0.40f, 0.34f, RECENTER_DWELL_S),
+        El(ACT_STOP, 0.52f, 0.32f, 0.40f, 0.34f)
     )
 
     @Volatile
@@ -89,6 +102,12 @@ class VrMenu {
         textSize = 62f
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
+    }
+    private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 38f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.LEFT
     }
     private val leftTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -128,15 +147,15 @@ class VrMenu {
     }
 
     /**
-     * (fx, fy, fz) = direção do olhar no mundo; (hx, hy) = direção horizontal da tela.
+     * (ga, gb, gc) = direção do olhar na referência da cabeça: frente, direita, cima.
      */
-    fun update(fx: Float, fy: Float, fz: Float, hx: Float, hy: Float, nowNs: Long) {
+    fun update(ga: Float, gb: Float, gc: Float, nowNs: Long) {
         val dt = if (lastNs == 0L) 0f else minOf(0.1f, (nowNs - lastNs) / 1_000_000_000f)
         lastNs = nowNs
 
-        if (state == STATE_HIDDEN && fz < LOOK_DOWN_ON) {
+        if (state == STATE_HIDDEN && gc < LOOK_DOWN_ON) {
             setState(STATE_BUTTON)
-        } else if (state == STATE_BUTTON && fz > LOOK_DOWN_OFF) {
+        } else if (state == STATE_BUTTON && gc > LOOK_DOWN_OFF) {
             setState(STATE_HIDDEN)
         }
 
@@ -154,14 +173,10 @@ class VrMenu {
 
         var px = -1f
         var py = -1f
-        val fd = fx * hx + fy * hy
-        if (fd > 0.05f) {
-            val t = DIST / fd
-            val relx = t * fx - DIST * hx
-            val rely = t * fy - DIST * hy
-            val relz = t * fz - CENTER_Z
-            val u = (relx * hy - rely * hx) / HALF_W
-            val v = relz / HALF_H
+        if (ga > 0.05f) {
+            val t = DIST / ga
+            val u = (t * gb) / HALF_W
+            val v = (t * gc - CENTER_Z) / HALF_H
             px = u * 0.5f + 0.5f
             py = 0.5f - v * 0.5f
         }
@@ -179,7 +194,7 @@ class VrMenu {
             dwell = 0f
             consumed = false
         } else if (!consumed) {
-            dwell += dt / DWELL_S
+            dwell += dt / el.dwellS
         }
 
         if (!consumed) {
@@ -197,7 +212,7 @@ class VrMenu {
 
     private fun findElement(px: Float, py: Float): El? {
         if (px < 0f || py < 0f || px > 1f || py > 1f) return null
-        val list = if (state == STATE_OPEN) openElements else listOf(menuButton)
+        val list = if (state == STATE_OPEN) (if (compact) compactElements else openElements) else listOf(menuButton)
         for (e in list) {
             if (px >= e.x && px <= e.x + e.w && py >= e.y && py <= e.y + e.h) return e
         }
@@ -240,6 +255,30 @@ class VrMenu {
         drawLabel(c, r, text, textPaint)
     }
 
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 6f
+    }
+    private val iconFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 40f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawRecenterButton(c: Canvas, e: El) {
+        val r = rectOf(e)
+        c.drawRoundRect(r, 28f, 28f, btnPaint)
+        val cx = r.left + 52f
+        val cy = r.centerY()
+        c.drawOval(RectF(cx - 34f, cy - 20f, cx + 34f, cy + 20f), iconPaint)
+        c.drawCircle(cx, cy, 11f, iconFill)
+        val y = cy - (labelPaint.descent() + labelPaint.ascent()) / 2f
+        c.drawText("Recentrar", cx + 52f, y, labelPaint)
+    }
+
     private fun drawBar(c: Canvas, e: El, frac: Float) {
         val r = rectOf(e)
         c.drawRoundRect(r, 24f, 24f, barBgPaint)
@@ -250,7 +289,8 @@ class VrMenu {
         }
     }
 
-    private fun elementOf(id: Int): El = openElements.first { it.id == id }
+    private fun elementOf(id: Int): El =
+        (if (compact) compactElements else openElements).first { it.id == id }
 
     fun bitmapIfDirty(): Bitmap? {
         if (!dirty.getAndSet(false)) return null
@@ -262,16 +302,22 @@ class VrMenu {
             STATE_OPEN -> {
                 c.drawRoundRect(RectF(0f, 0f, TEX_W.toFloat(), TEX_H.toFloat()), 40f, 40f, panelPaint)
                 drawButton(c, elementOf(ACT_CLOSE), "X", false)
-                drawButton(c, elementOf(ACT_HOME), "Início", false)
-                c.drawText("${fmt(posSec)} / ${fmt(durSec)}", 0.34f * TEX_W, 0.20f * TEX_H, leftTextPaint)
-                val frac = if (durSec > 0) posSec.toFloat() / durSec.toFloat() else 0f
-                drawBar(c, elementOf(ACT_SEEK), frac)
-                drawButton(c, elementOf(ACT_BACK), "-10s", false)
-                drawButton(c, elementOf(ACT_PLAY), if (playing) "Pausar" else "Tocar", false)
-                drawButton(c, elementOf(ACT_FWD), "+10s", false)
-                drawButton(c, elementOf(ACT_LOOP), "Loop", looping)
-                c.drawText("Volume", 0.05f * TEX_W, 0.905f * TEX_H, leftTextPaint)
-                drawBar(c, elementOf(ACT_VOLUME), volPct / 100f)
+                if (compact) {
+                    drawRecenterButton(c, elementOf(ACT_RECENTER))
+                    drawButton(c, elementOf(ACT_STOP), "Parar", false)
+                } else {
+                    drawButton(c, elementOf(ACT_HOME), "Início", false)
+                    drawRecenterButton(c, elementOf(ACT_RECENTER))
+                    c.drawText("${fmt(posSec)} / ${fmt(durSec)}", 0.25f * TEX_W, 0.20f * TEX_H, timePaint)
+                    val frac = if (durSec > 0) posSec.toFloat() / durSec.toFloat() else 0f
+                    drawBar(c, elementOf(ACT_SEEK), frac)
+                    drawButton(c, elementOf(ACT_BACK), "-10s", false)
+                    drawButton(c, elementOf(ACT_PLAY), if (playing) "Pausar" else "Tocar", false)
+                    drawButton(c, elementOf(ACT_FWD), "+10s", false)
+                    drawButton(c, elementOf(ACT_LOOP), "Loop", looping)
+                    c.drawText("Volume", 0.05f * TEX_W, 0.905f * TEX_H, leftTextPaint)
+                    drawBar(c, elementOf(ACT_VOLUME), volPct / 100f)
+                }
             }
         }
         return bmp
