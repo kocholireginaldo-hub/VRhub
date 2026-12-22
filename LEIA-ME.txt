@@ -1,5 +1,5 @@
-VR Hub v1.5.0
-Novidades: divisao central rigida (caixinha no painel, ligada), referencia completa da cabeca (funciona deitado/reclinado),
-item Recentrar no menu de olhar para baixo (segure ~2 s: pausa, contagem de 5 s, recentraliza, fecha o menu e volta a tocar).
-Cinema: tela com 130 graus por padrao. Launcher: grade de videos pelo olhar.
-Detalhes e decisoes: PROJECT_STATE.md
+VR Hub v1.6.0
+Novo: Captura VR (jogo) - EXPERIMENTAL. Painel > Jogo (captura) > Captura VR (jogo). Roteiro completo em PROJECT_STATE.md.
+Removido: modo antigo de sobreposicao (divisao central agora sempre ligada).
+Ajustes do Cinema (tamanho, curvatura, distancia, lente) agora sao lembrados.
+Detalhes tecnicos da captura: capture_RELATORIO.md

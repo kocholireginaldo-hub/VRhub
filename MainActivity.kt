@@ -62,8 +62,6 @@ class MainActivity : Activity() {
     private lateinit var seekWidth: SeekBar
     private lateinit var labelHeight: TextView
     private lateinit var seekHeight: SeekBar
-    private lateinit var labelOverlap: TextView
-    private lateinit var seekOverlap: SeekBar
     private lateinit var labelScaleL: TextView
     private lateinit var seekScaleL: SeekBar
     private lateinit var labelScaleR: TextView
@@ -71,8 +69,6 @@ class MainActivity : Activity() {
     private lateinit var radioMask: RadioGroup
     private lateinit var radioCircle: RadioButton
     private lateinit var radioRounded: RadioButton
-    private lateinit var checkLeftFirst: CheckBox
-    private lateinit var checkDivider: CheckBox
     private var wasPlayingBeforeRecenter = false
 
     // Cinema
@@ -93,6 +89,9 @@ class MainActivity : Activity() {
     private companion object {
         const val REQ_VIDEO = 1001
         const val REQ_PERM = 1002
+        const val REQ_CAPTURE = 4001
+        const val REQ_OVERLAY = 4002
+        const val REQ_NOTIF = 4003
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +122,8 @@ class MainActivity : Activity() {
         // Carrega perfil ou preset centro
         val loaded = profileManager.loadVisorProfile()
         params = loaded ?: CalibrationParams.createPreset(CalibrationParams.IPD_CENTER_MM, pxPerMm)
+        params.overlapPx = 0f
+        params.centerDivider = true
 
         val exp = profileManager.loadExperienceProfile()
         fpsVisible = exp.showFps
@@ -132,6 +133,7 @@ class MainActivity : Activity() {
 
         headTracker = HeadTracker(this) { windowManager.defaultDisplay.rotation }
         cinemaScene = CinemaScene()
+        CinemaSettings.load(this, cinemaScene)
         cinemaScene.head = headTracker
         videoPlayer = VideoPlayer(this)
         cinemaScene.onSurfaceReady = { s -> runOnUiThread { videoPlayer.attachSurface(s) } }
@@ -375,6 +377,15 @@ class MainActivity : Activity() {
         CalibrationController.bindSeekBar(skFov, lblFov, 60f, 120f, cinemaScene.fovDeg,
             { "Campo de visão: %.0f°".format(it) }) { cinemaScene.fovDeg = it }
 
+        // ---- Jogo (captura de app) ----
+        col.addView(title("Jogo (captura)", accent = true))
+        val btnCapture = btn("Captura VR (jogo)")
+        btnCapture.setOnClickListener { startCaptureFlow() }
+        col.addView(btnCapture)
+        val btnStopCapture = btn("Parar captura", true)
+        btnStopCapture.setOnClickListener { CaptureLauncher.stopOverlayService(this) }
+        col.addView(btnStopCapture)
+
         val btnLauncher = btn("Abrir Launcher")
         btnLauncher.setOnClickListener { showLauncher() }
         col.addView(btnLauncher)
@@ -448,16 +459,6 @@ class MainActivity : Activity() {
             params.windowHeightPx = it; pushParams()
         }
 
-        // Overlap
-        labelOverlap = label()
-        seekOverlap = seek()
-        col.addView(labelOverlap)
-        col.addView(seekOverlap)
-        CalibrationController.bindSeekBar(seekOverlap, labelOverlap, -100f, 100f, params.overlapPx,
-            { "Sobreposição: %.0f".format(it) }) {
-            params.overlapPx = it; pushParams()
-        }
-
         // Scale left
         labelScaleL = label()
         seekScaleL = seek()
@@ -501,32 +502,6 @@ class MainActivity : Activity() {
             pushParams()
         }
         col.addView(radioMask)
-
-        // Draw order
-        checkLeftFirst = CheckBox(this).apply {
-            text = "Esq. primeiro"
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            isChecked = params.drawLeftFirst
-            setOnCheckedChangeListener { _, isChecked ->
-                params.drawLeftFirst = isChecked
-                pushParams()
-            }
-        }
-        col.addView(checkLeftFirst)
-
-        // Linha central rígida (isolamento estereoscópico)
-        checkDivider = CheckBox(this).apply {
-            text = "Divisão central rígida"
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            isChecked = params.centerDivider
-            setOnCheckedChangeListener { _, isChecked ->
-                params.centerDivider = isChecked
-                pushParams()
-            }
-        }
-        col.addView(checkDivider)
 
         // Info densidade
         col.addView(TextView(this).apply {
@@ -595,15 +570,11 @@ class MainActivity : Activity() {
         labelWidth.text = "Largura: %.0f".format(params.windowWidthPx)
         CalibrationController.setSeekProgress(seekHeight, 200f, 1200f, params.windowHeightPx)
         labelHeight.text = "Altura: %.0f".format(params.windowHeightPx)
-        CalibrationController.setSeekProgress(seekOverlap, -100f, 100f, params.overlapPx)
-        labelOverlap.text = "Sobreposição: %.0f".format(params.overlapPx)
         CalibrationController.setSeekProgress(seekScaleL, 0.95f, 1.05f, params.scaleLeft)
         labelScaleL.text = "Escala Esq: %.3f".format(params.scaleLeft)
         CalibrationController.setSeekProgress(seekScaleR, 0.95f, 1.05f, params.scaleRight)
         labelScaleR.text = "Escala Dir: %.3f".format(params.scaleRight)
         if (params.maskShape == 0) radioCircle.isChecked = true else radioRounded.isChecked = true
-        checkLeftFirst.isChecked = params.drawLeftFirst
-        checkDivider.isChecked = params.centerDivider
     }
 
     private fun applyPreset(ipdMm: Float) {
@@ -612,7 +583,7 @@ class MainActivity : Activity() {
         preset.verticalOffsetPx = params.verticalOffsetPx
         preset.windowWidthPx = params.windowWidthPx
         preset.windowHeightPx = params.windowHeightPx
-        preset.overlapPx = params.overlapPx
+        preset.overlapPx = 0f
         preset.scaleLeft = params.scaleLeft
         preset.scaleRight = params.scaleRight
         preset.maskShape = params.maskShape
@@ -626,6 +597,21 @@ class MainActivity : Activity() {
     private fun pushParams() {
         glView.updateParams(params.copyOf())
         cinemaScene.ipdMeters = params.separationPx / pxPerMm / 1000f
+    }
+
+    private fun startCaptureFlow() {
+        if (!CaptureLauncher.canDrawOverlays(this)) {
+            Toast.makeText(this, "Permita \"Exibir sobre outros apps\" e volte", Toast.LENGTH_LONG).show()
+            CaptureLauncher.requestOverlayPermission(this, REQ_OVERLAY)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+            return
+        }
+        CaptureLauncher.requestCaptureConsent(this, REQ_CAPTURE)
     }
 
     private fun showLauncher() {
@@ -679,6 +665,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIF) {
+            // A notificação é só informativa; seguimos para o consentimento de captura
+            CaptureLauncher.requestCaptureConsent(this, REQ_CAPTURE)
+            return
+        }
         if (requestCode == REQ_PERM) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 loadLibrary()
@@ -743,9 +734,27 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_VIDEO && resultCode == RESULT_OK) {
-            val uri = data?.data ?: return
-            playVideo(uri)
+        when (requestCode) {
+            REQ_VIDEO -> {
+                if (resultCode == RESULT_OK) {
+                    val uri = data?.data ?: return
+                    playVideo(uri)
+                }
+            }
+            REQ_OVERLAY -> {
+                if (CaptureLauncher.canDrawOverlays(this)) startCaptureFlow()
+            }
+            REQ_CAPTURE -> {
+                if (resultCode == RESULT_OK && data != null) {
+                    CaptureLauncher.startOverlayService(this, resultCode, data)
+                    Toast.makeText(
+                        this,
+                        "Captura ativa. Abra o jogo e coloque o celular no visor.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    moveTaskToBack(true)
+                }
+            }
         }
     }
 
@@ -783,6 +792,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         uiHandler.removeCallbacks(infoTicker)
+        CinemaSettings.save(this, cinemaScene)
         headTracker.stop()
         videoPlayer.pause()
         videoPlayer.detachSurface()

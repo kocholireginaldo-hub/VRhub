@@ -137,7 +137,7 @@ class VRRenderer : GLSurfaceView.Renderer {
             GLES30.glUniform1f(uTime, SystemClock.elapsedRealtime() / 1000f)
         }
 
-        val effectiveSep = (p.separationPx - p.overlapPx).coerceAtLeast(0f)
+        val effectiveSep = p.separationPx.coerceAtLeast(0f)
         val halfEffSep = effectiveSep / 2f
         val leftCenterX = -halfEffSep
         val rightCenterX = halfEffSep
@@ -148,7 +148,7 @@ class VRRenderer : GLSurfaceView.Renderer {
         val rightW = p.windowWidthPx * p.scale * p.scaleRight
         val rightH = p.windowHeightPx * p.scale * p.scaleRight
 
-        dividerOn = p.centerDivider
+        dividerOn = true
         if (dividerOn) GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
 
         if (p.drawLeftFirst) {

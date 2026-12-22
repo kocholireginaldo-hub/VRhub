@@ -228,6 +228,8 @@ class CinemaScene {
     @Volatile var trackingEnabled = true
     @Volatile var recenterRequested = true
     @Volatile var ipdMeters = 0.0585f
+    @Volatile private var bufW = 0
+    @Volatile private var bufH = 0
     @Volatile private var videoVisible = false
 
     val menu = VrMenu()
@@ -337,6 +339,17 @@ class CinemaScene {
 
     fun currentSurface(): Surface? = surface
 
+    /** Tamanho do buffer da SurfaceTexture (necessário antes de ligar a captura de tela a ela). */
+    fun setBufferSize(w: Int, h: Int) {
+        bufW = w
+        bufH = h
+        try {
+            surfaceTexture?.setDefaultBufferSize(w, h)
+        } catch (e: Exception) {
+            Log.w(TAG, "setDefaultBufferSize falhou", e)
+        }
+    }
+
     fun resetVideo() {
         videoVisible = false
         frameAvailable.set(false)
@@ -426,6 +439,7 @@ class CinemaScene {
         countdown.markDirty()
 
         val st = SurfaceTexture(texId)
+        if (bufW > 0 && bufH > 0) st.setDefaultBufferSize(bufW, bufH)
         st.setOnFrameAvailableListener { frameAvailable.set(true) }
         surfaceTexture = st
         val s = Surface(st)
