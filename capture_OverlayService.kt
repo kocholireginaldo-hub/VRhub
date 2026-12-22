@@ -8,16 +8,22 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.Surface
+import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 
 /**
@@ -35,11 +41,15 @@ class OverlayService : Service() {
 
         const val ACTION_START = "com.vrhub.proto.capture.START"
         const val ACTION_STOP = "com.vrhub.proto.capture.STOP"
+        const val ACTION_TOGGLE_HIDE = "com.vrhub.proto.capture.TOGGLE_HIDE"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
 
         fun stopIntent(context: Context): Intent =
             Intent(context, OverlayService::class.java).setAction(ACTION_STOP)
+
+        fun toggleHideIntent(context: Context): Intent =
+            Intent(context, OverlayService::class.java).setAction(ACTION_TOGGLE_HIDE)
     }
 
     private var windowManager: WindowManager? = null
@@ -53,6 +63,17 @@ class OverlayService : Service() {
     private var pendingResultCode = 0
     private var pendingResultData: Intent? = null
     private var started = false
+    private var stopping = false
+
+    // Ocultar / restaurar a sobreposição sem encerrar a captura
+    private var overlayLp: WindowManager.LayoutParams? = null
+    private var restoreButton: Button? = null
+    private var hidden = false
+    private var manualHidden = false
+    private var autoHidden = false
+    private var autoHideEnabled = true
+    private val toggleTimes = ArrayDeque<Long>()
+    private var diagToasts = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -62,6 +83,7 @@ class OverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         capture = CaptureController(this).also { ctrl ->
             ctrl.onStopped = { mainHandler.post { stopCaptureAndSelf() } }
+            ctrl.onContentVisibility = { visible -> onGameVisibility(visible) }
         }
     }
 
@@ -77,6 +99,12 @@ class OverlayService : Service() {
         val action = intent?.action
         if (action == ACTION_STOP) {
             stopCaptureAndSelf()
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_TOGGLE_HIDE) {
+            if (overlayRoot != null) {
+                if (hidden) showOverlay() else hideOverlay(true)
+            }
             return START_NOT_STICKY
         }
         if (action == ACTION_START && intent != null) {
@@ -127,14 +155,31 @@ class OverlayService : Service() {
             this, 0, stopIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val togglePi = PendingIntent.getService(
+            this, 1, toggleHideIntent(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("VR Hub - captura ativa")
-            .setContentText("Use \"Parar\" para encerrar a sobreposição VR")
+            .setContentText(if (hidden) "VR oculto" else "VR visível")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Parar", stopPi)
+            .addAction(
+                android.R.drawable.ic_menu_view,
+                if (hidden) "Restaurar VR" else "Ocultar VR",
+                togglePi
+            )
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Encerrar", stopPi)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
+    }
+
+    private fun updateNotification() {
+        try {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+        } catch (e: Exception) {
+            Log.w(TAG, "notify falhou", e)
+        }
     }
 
     // ---------------- janela de sobreposição ----------------
@@ -192,18 +237,22 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            // Não focalizável + não tocável: o jogo embaixo mantém foco, toque e controle
+            // Não focalizável: o jogo embaixo mantém o foco e recebe o controle Bluetooth.
+            // Janela OPACA e totalmente visível (alpha 1): sem transparência, o jogo real não
+            // aparece por baixo. (Sem FLAG_NOT_TOUCHABLE: o Android 12+ trata janelas
+            // opacas "atravessáveis" como não confiáveis.)
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
-            PixelFormat.TRANSLUCENT
+            PixelFormat.OPAQUE
         ).apply {
+            alpha = 1f
             gravity = Gravity.TOP or Gravity.START
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
+        overlayLp = lp
         try {
             windowManager?.addView(root, lp)
             Log.i(TAG, "Overlay adicionada")
@@ -216,7 +265,119 @@ class OverlayService : Service() {
     private fun handleMenuAction(action: Int) {
         when (action) {
             VrMenu.ACT_RECENTER -> scene?.requestRecenterCountdown()
+            VrMenu.ACT_HIDE -> hideOverlay(true)
             VrMenu.ACT_STOP -> stopCaptureAndSelf()
+        }
+    }
+
+    /** Esconde a janela VR (toque volta a funcionar no jogo) SEM encerrar a captura. */
+    private fun hideOverlay(manual: Boolean) {
+        val root = overlayRoot ?: return
+        val lp = overlayLp ?: return
+        if (hidden) {
+            if (manual) manualHidden = true
+            return
+        }
+        hidden = true
+        manualHidden = manual
+        autoHidden = !manual
+        scene?.menu?.hide()
+        glView?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        root.visibility = View.INVISIBLE
+        lp.alpha = 0f
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        try {
+            windowManager?.updateViewLayout(root, lp)
+        } catch (e: Exception) {
+            Log.w(TAG, "updateViewLayout (ocultar) falhou", e)
+        }
+        addRestoreButton()
+        updateNotification()
+    }
+
+    private fun showOverlay() {
+        val root = overlayRoot ?: return
+        val lp = overlayLp ?: return
+        if (!hidden) return
+        hidden = false
+        manualHidden = false
+        autoHidden = false
+        lp.alpha = 1f
+        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        root.visibility = View.VISIBLE
+        glView?.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        try {
+            windowManager?.updateViewLayout(root, lp)
+        } catch (e: Exception) {
+            Log.w(TAG, "updateViewLayout (restaurar) falhou", e)
+        }
+        removeRestoreButton()
+        updateNotification()
+    }
+
+    private fun addRestoreButton() {
+        if (restoreButton != null) return
+        val b = Button(this).apply {
+            text = "VR"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setBackgroundColor(Color.argb(210, 25, 120, 110))
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener { showOverlay() }
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        try {
+            windowManager?.addView(b, lp)
+            restoreButton = b
+        } catch (e: Exception) {
+            Log.w(TAG, "Falha ao adicionar botão Restaurar", e)
+        }
+    }
+
+    private fun removeRestoreButton() {
+        restoreButton?.let { b ->
+            try {
+                windowManager?.removeView(b)
+            } catch (e: Exception) {
+                Log.w(TAG, "removeView do botão falhou", e)
+            }
+        }
+        restoreButton = null
+    }
+
+    /**
+     * O Android 14+ avisa se o jogo capturado ficou visível ou não (Início, Recentes etc.).
+     * Ocultamos a VR sozinhos para você poder usar o sistema, e voltamos quando o jogo volta.
+     * Se isso oscilar demais (ex.: a própria sobreposição contar como "encobrindo"), desliga.
+     */
+    private fun onGameVisibility(visible: Boolean) {
+        if (diagToasts < 6) {
+            diagToasts++
+            Toast.makeText(this, "VR Hub: jogo visível = " + (if (visible) "sim" else "não"), Toast.LENGTH_SHORT).show()
+        }
+        if (!autoHideEnabled) return
+        val now = SystemClock.elapsedRealtime()
+        toggleTimes.addLast(now)
+        while (toggleTimes.isNotEmpty() && now - toggleTimes.first() > 10_000L) toggleTimes.removeFirst()
+        if (toggleTimes.size > 6) {
+            autoHideEnabled = false
+            Toast.makeText(this, "VR Hub: ocultação automática desativada (instável)", Toast.LENGTH_LONG).show()
+            if (hidden && !manualHidden) showOverlay()
+            return
+        }
+        if (!visible) {
+            if (!hidden) hideOverlay(false)
+        } else if (autoHidden && !manualHidden) {
+            showOverlay()
         }
     }
 
@@ -247,6 +408,7 @@ class OverlayService : Service() {
     }
 
     private fun teardownOverlay() {
+        removeRestoreButton()
         headTracker?.stop()
         headTracker = null
         scene?.onSurfaceReady = null
@@ -272,6 +434,8 @@ class OverlayService : Service() {
     }
 
     private fun stopCaptureAndSelf() {
+        if (stopping) return
+        stopping = true
         capture?.stop()
         teardownOverlay()
         stopForeground(STOP_FOREGROUND_REMOVE)

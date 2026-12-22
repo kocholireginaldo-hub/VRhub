@@ -31,6 +31,7 @@ class VrMenu {
         const val ACT_HOME = 9
         const val ACT_RECENTER = 10
         const val ACT_STOP = 11
+        const val ACT_HIDE = 12
 
         const val TEX_W = 1024
         const val TEX_H = 512
@@ -65,7 +66,7 @@ class VrMenu {
     private val compactElements = listOf(
         El(ACT_CLOSE, 0.88f, 0.03f, 0.10f, 0.17f),
         El(ACT_RECENTER, 0.08f, 0.32f, 0.40f, 0.34f, RECENTER_DWELL_S),
-        El(ACT_STOP, 0.52f, 0.32f, 0.40f, 0.34f)
+        El(ACT_HIDE, 0.52f, 0.32f, 0.40f, 0.34f)
     )
 
     @Volatile
@@ -275,6 +276,11 @@ class VrMenu {
         val cy = r.centerY()
         c.drawOval(RectF(cx - 34f, cy - 20f, cx + 34f, cy + 20f), iconPaint)
         c.drawCircle(cx, cy, 11f, iconFill)
+        // Ajusta o tamanho do texto para caber dentro do botão
+        val avail = r.right - (cx + 52f) - 16f
+        labelPaint.textSize = 40f
+        val w = labelPaint.measureText("Recentrar")
+        if (w > avail && avail > 20f) labelPaint.textSize = 40f * avail / w
         val y = cy - (labelPaint.descent() + labelPaint.ascent()) / 2f
         c.drawText("Recentrar", cx + 52f, y, labelPaint)
     }
@@ -304,7 +310,7 @@ class VrMenu {
                 drawButton(c, elementOf(ACT_CLOSE), "X", false)
                 if (compact) {
                     drawRecenterButton(c, elementOf(ACT_RECENTER))
-                    drawButton(c, elementOf(ACT_STOP), "Parar", false)
+                    drawButton(c, elementOf(ACT_HIDE), "Ocultar VR", false)
                 } else {
                     drawButton(c, elementOf(ACT_HOME), "Início", false)
                     drawRecenterButton(c, elementOf(ACT_RECENTER))

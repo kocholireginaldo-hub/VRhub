@@ -1,6 +1,6 @@
 # PROJECT_STATE - VR Hub (Android, VR Box G10 + Galaxy S24 Ultra)
 
-Ultima atualizacao: v1.6.0 (captura de jogos integrada - experimental; modo antigo de sobreposicao removido). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
+Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura validada no Resident Evil 4). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
 
 ## Arquitetura (decisoes)
 - Kotlin + OpenGL ES 3.0, shaders proprios. Sem Cardboard SDK / Unity (mais flexibilidade para calibracao).
@@ -41,12 +41,21 @@ Ultima atualizacao: v1.6.0 (captura de jogos integrada - experimental; modo anti
 - GRK-003 (captura de app + sobreposicao VR nao focalizavel): entregue pelo Grok, revisado e INTEGRADO por Claude na v1.6 com correcoes: catch sem underscore (Kotlin 1.9), setDefaultBufferSize na SurfaceTexture, VirtualDisplay.setSurface ao recriar o contexto GL, calibracao salva do visor carregada na sobreposicao, menu compacto (Recentrar/Parar) em vez do menu de video, notificacao so com acao Parar, ajustes do Cinema persistidos (CinemaSettings). Relatorio do Grok: capture_RELATORIO.md.
 
 ## Problemas conhecidos / observacoes
+- v1.6.1: no RE4 uma imagem fraca e estatica do jogo real aparecia por baixo da tela VR (sobreposicao translucida). Correcao: janela PixelFormat.OPAQUE, alpha 1, sem FLAG_NOT_TOUCHABLE e canal alfa fixo em 1 (glColorMask). AGUARDANDO confirmacao no aparelho.
+- BUG real (RE4): com a VR visivel, os botoes do sistema (Inicio/Recentes/Voltar) abriam a tela do sistema por BAIXO da sobreposicao, que a cobria e bloqueava o toque (Android 12+ bloqueia toque atraves de janela opaca de outro app). Correcao v1.6.2: Ocultar/Restaurar VR sem encerrar a captura + OCULTACAO AUTOMATICA quando o jogo deixa de ficar visivel (MediaProjection.Callback.onCapturedContentVisibilityChanged, Android 14+), com trava anti-oscilacao. Restaurar: botao flutuante "VR" e acao na notificacao. Mostra 6 avisos de diagnostico (toast) com a visibilidade do jogo. Plano B se a visibilidade nao funcionar como esperado: Acesso de uso (UsageStats) ou servico de acessibilidade.
+- Decisao do proprietario: "Ocultar VR" fica SO no menu de olhar (nao no painel lateral). "Parar/Encerrar" saiu do menu de olhar (sai-se pelos Recentes); fica a acao "Encerrar" na notificacao como seguranca.
 - Leve entortamento ao olhar para cima/baixo (a tela so curva na horizontal). Candidato: curvatura vertical.
 - Launcher abre direto ao iniciar o app; pastas de videos e organizacao do Cinema sao melhorias planejadas.
 - Sem correcao de distorcao de lente por padrao (k1/k2 ajustaveis manualmente).
 - APKs de teste nao tem assinatura fixa: desinstalar o app antigo antes de instalar o novo.
 - Menu pelo olhar nao funciona com "Rastrear cabeca" desligado.
 - Codigo nao e compilado localmente por Claude; a compilacao real e a do GitHub Actions.
+
+## Decisoes de design (v1.7+)
+- Formatos de tela, valem para Cinema E Jogo: Curvada (atual), Plana compacta (jogo inteiro a frente, sem virar a cabeca), Cinema grande (plana 16:9 grande). Sao so combinacoes de curvatura/tamanho/distancia (sem mexer no motor). Conteudo nunca e deformado.
+- Zoom em 4 niveis com previa e Confirmar/Cancelar; presets de distancia (Perto/Centro/Longe) no menu de olhar e no painel.
+- Configuracoes separadas para Cinema e Jogo.
+- Painel lateral no jogo: segunda janela pequena, tocavel so na propria area, sem foco.
 
 ## Proximos passos
 1. Testar menu pelo olhar e ajustes do Cinema no visor.

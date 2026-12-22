@@ -111,7 +111,10 @@ class VRRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl: GL10?) {
         val frameStart = SystemClock.elapsedRealtimeNanos()
+        GLES30.glColorMask(true, true, true, true)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        // Canal alfa fica sempre 1: a superfície nunca fica translúcida sobre o jogo
+        GLES30.glColorMask(true, true, true, false)
         if (program == 0) return
 
         val p = params

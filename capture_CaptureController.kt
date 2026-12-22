@@ -59,7 +59,16 @@ class CaptureController(private val context: Context) {
             mediaProjection = null
             onStopped?.invoke()
         }
+
+        // Android 14+: avisa quando o app capturado deixa de ficar visível (Início, Recentes...)
+        override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+            Log.i(TAG, "Conteúdo capturado visível = $isVisible")
+            mainHandler.post { onContentVisibility?.invoke(isVisible) }
+        }
     }
+
+    /** true = o app capturado está visível; false = foi para segundo plano ou está encoberto. */
+    var onContentVisibility: ((Boolean) -> Unit)? = null
 
     /** Chamado quando a projeção é interrompida (pelo usuário ou pelo sistema). */
     var onStopped: (() -> Unit)? = null
