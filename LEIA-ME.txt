@@ -1,5 +1,3 @@
-VR Hub v1.7.0
-Novo: engrenagem no Modo Jogo, com o mesmo painel de ajustes do Cinema.
-Tela do Jogo e do Cinema agora são ajustadas separadamente.
-Assinatura fixa: desinstale o app antigo uma última vez (anote sua calibração antes).
-Envie TODOS os arquivos, inclusive o debug.keystore.
+VR Hub v1.8.0
+Novo menu de olhar: Lentes, Zoom com confirmação e três formatos de tela.
+Instala por cima da 1.7.0 (não desinstale).

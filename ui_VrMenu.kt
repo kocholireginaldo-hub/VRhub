@@ -32,6 +32,21 @@ class VrMenu {
         const val ACT_RECENTER = 10
         const val ACT_STOP = 11
         const val ACT_HIDE = 12
+        const val ACT_SETTINGS = 13
+        const val ACT_LENS_PAGE = 14
+        const val ACT_ZOOM_PAGE = 15
+        const val ACT_FORMAT_PAGE = 16
+        const val ACT_LENS = 20   // 20..22
+        const val ACT_ZOOM = 30   // 30..33
+        const val ACT_FORMAT = 40 // 40..42
+        const val ACT_ZOOM_OK = 50
+        const val ACT_ZOOM_CANCEL = 51
+
+        private const val PAGE_MAIN = 0
+        private const val PAGE_SETTINGS = 1
+        private const val PAGE_LENS = 2
+        private const val PAGE_ZOOM = 3
+        private const val PAGE_FORMAT = 4
 
         const val TEX_W = 1024
         const val TEX_H = 512
@@ -51,6 +66,7 @@ class VrMenu {
     private val openElements = listOf(
         El(ACT_CLOSE, 0.88f, 0.03f, 0.10f, 0.17f),
         El(ACT_HOME, 0.03f, 0.03f, 0.20f, 0.17f),
+        El(ACT_SETTINGS, 0.29f, 0.03f, 0.26f, 0.17f),
         El(ACT_RECENTER, 0.60f, 0.03f, 0.26f, 0.17f, RECENTER_DWELL_S),
         El(ACT_SEEK, 0.06f, 0.28f, 0.88f, 0.12f),
         El(ACT_BACK, 0.05f, 0.54f, 0.18f, 0.20f),
@@ -60,14 +76,74 @@ class VrMenu {
         El(ACT_VOLUME, 0.30f, 0.82f, 0.64f, 0.10f)
     )
 
-    /** Menu compacto (modo Jogo): apenas Recentralizar e Parar. */
+    /** Menu do Modo Jogo (sem controles de vídeo). */
     @Volatile var compact = false
 
-    private val compactElements = listOf(
-        El(ACT_CLOSE, 0.88f, 0.03f, 0.10f, 0.17f),
-        El(ACT_RECENTER, 0.08f, 0.32f, 0.40f, 0.34f, RECENTER_DWELL_S),
-        El(ACT_HIDE, 0.52f, 0.32f, 0.40f, 0.34f)
+    private val close = El(ACT_CLOSE, 0.88f, 0.03f, 0.10f, 0.17f)
+    private val back = El(ACT_BACK, 0.03f, 0.03f, 0.24f, 0.17f)
+
+    private fun adjustRow() = listOf(
+        El(ACT_LENS_PAGE, 0.04f, 0.28f, 0.30f, 0.28f),
+        El(ACT_ZOOM_PAGE, 0.35f, 0.28f, 0.30f, 0.28f),
+        El(ACT_FORMAT_PAGE, 0.66f, 0.28f, 0.30f, 0.28f)
     )
+
+    private fun optionRow(first: Int) =
+        (0..2).map { El(first + it, 0.04f + it * 0.31f, 0.34f, 0.30f, 0.34f) }
+
+    private val compactElements = adjustRow() + listOf(
+        close,
+        El(ACT_RECENTER, 0.04f, 0.62f, 0.45f, 0.30f, RECENTER_DWELL_S),
+        El(ACT_HIDE, 0.51f, 0.62f, 0.45f, 0.30f)
+    )
+    private val settingsElements = adjustRow() + listOf(close, back)
+    private val lensElements = optionRow(ACT_LENS) + listOf(close, back)
+    private val formatElements = optionRow(ACT_FORMAT) + listOf(close, back)
+    private val zoomElements = (0..3).map { El(ACT_ZOOM + it, 0.04f + it * 0.235f, 0.28f, 0.215f, 0.28f) } +
+        listOf(
+            close, back,
+            El(ACT_ZOOM_OK, 0.04f, 0.62f, 0.45f, 0.30f),
+            El(ACT_ZOOM_CANCEL, 0.51f, 0.62f, 0.45f, 0.30f)
+        )
+
+    @Volatile private var page = PAGE_MAIN
+    @Volatile private var zoomPending = false
+    @Volatile private var lensSel = -1
+    @Volatile private var zoomSel = -1
+    @Volatile private var formatSel = 0
+    private var blockNext = false
+
+    private fun elements(): List<El> = when (page) {
+        PAGE_SETTINGS -> settingsElements
+        PAGE_LENS -> lensElements
+        PAGE_ZOOM -> zoomElements
+        PAGE_FORMAT -> formatElements
+        else -> if (compact) compactElements else openElements
+    }
+
+    /** Destaques das opções atuais (vem da thread principal). */
+    fun setAdjust(lens: Int, zoom: Int, format: Int) {
+        lensSel = lens
+        zoomSel = zoom
+        formatSel = format
+        dirty.set(true)
+    }
+
+    private fun cancelPendingZoom() {
+        if (zoomPending) {
+            zoomPending = false
+            onAction?.invoke(ACT_ZOOM_CANCEL, 0f)
+        }
+    }
+
+    /** Troca de página: o item sob o olhar só conta depois que o olhar sair dele. */
+    private fun openPage(p: Int) {
+        page = p
+        currentId = -1
+        dwell = 0f
+        blockNext = true
+        dirty.set(true)
+    }
 
     @Volatile
     var state = STATE_HIDDEN
@@ -140,6 +216,9 @@ class VrMenu {
     }
 
     private fun setState(s: Int) {
+        cancelPendingZoom()
+        page = PAGE_MAIN
+        blockNext = false
         state = s
         currentId = -1
         dwell = 0f
@@ -187,13 +266,15 @@ class VrMenu {
             currentId = -1
             dwell = 0f
             consumed = false
+            blockNext = false
             return
         }
 
         if (el.id != currentId) {
             currentId = el.id
             dwell = 0f
-            consumed = false
+            consumed = blockNext
+            blockNext = false
         } else if (!consumed) {
             dwell += dt / el.dwellS
         }
@@ -213,7 +294,7 @@ class VrMenu {
 
     private fun findElement(px: Float, py: Float): El? {
         if (px < 0f || py < 0f || px > 1f || py > 1f) return null
-        val list = if (state == STATE_OPEN) (if (compact) compactElements else openElements) else listOf(menuButton)
+        val list = if (state == STATE_OPEN) elements() else listOf(menuButton)
         for (e in list) {
             if (px >= e.x && px <= e.x + e.w && py >= e.y && py <= e.y + e.h) return e
         }
@@ -222,13 +303,34 @@ class VrMenu {
 
     private fun fire(el: El, px: Float) {
         when (el.id) {
-            ACT_MENU -> setState(STATE_OPEN)
+            ACT_MENU -> {
+                setState(STATE_OPEN)
+                onAction?.invoke(ACT_MENU, 0f) // atualiza os destaques
+            }
             ACT_CLOSE -> setState(STATE_HIDDEN)
+            ACT_SETTINGS -> openPage(PAGE_SETTINGS)
+            ACT_LENS_PAGE -> openPage(PAGE_LENS)
+            ACT_ZOOM_PAGE -> openPage(PAGE_ZOOM)
+            ACT_FORMAT_PAGE -> openPage(PAGE_FORMAT)
+            ACT_BACK -> if (page == PAGE_MAIN) {
+                onAction?.invoke(ACT_BACK, 0f) // no menu principal é o -10s do vídeo
+            } else {
+                cancelPendingZoom()
+                openPage(if (page == PAGE_SETTINGS || compact) PAGE_MAIN else PAGE_SETTINGS)
+            }
+            ACT_ZOOM_OK, ACT_ZOOM_CANCEL -> {
+                zoomPending = false
+                onAction?.invoke(el.id, 0f)
+                openPage(if (compact) PAGE_MAIN else PAGE_SETTINGS)
+            }
             ACT_SEEK, ACT_VOLUME -> {
                 val frac = ((px - el.x) / el.w).coerceIn(0f, 1f)
                 onAction?.invoke(el.id, frac)
             }
-            else -> onAction?.invoke(el.id, 0f)
+            else -> {
+                if (el.id in ACT_ZOOM until ACT_ZOOM + 4) zoomPending = true
+                onAction?.invoke(el.id, 0f)
+            }
         }
     }
 
@@ -253,7 +355,13 @@ class VrMenu {
     private fun drawButton(c: Canvas, e: El, text: String, active: Boolean) {
         val r = rectOf(e)
         c.drawRoundRect(r, 28f, 28f, if (active) onPaint else btnPaint)
+        // Reduz a fonte quando o texto não cabe no botão
+        textPaint.textSize = 62f
+        val avail = r.width() - 32f
+        val w = textPaint.measureText(text)
+        if (w > avail) textPaint.textSize = 62f * avail / w
         drawLabel(c, r, text, textPaint)
+        textPaint.textSize = 62f
     }
 
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -295,8 +403,34 @@ class VrMenu {
         }
     }
 
-    private fun elementOf(id: Int): El =
-        (if (compact) compactElements else openElements).first { it.id == id }
+    private fun elementOf(id: Int): El = elements().first { it.id == id }
+
+    private fun caption(id: Int): String = when (id) {
+        ACT_CLOSE -> "X"
+        ACT_BACK -> "Voltar"
+        ACT_LENS_PAGE -> "Lentes"
+        ACT_ZOOM_PAGE -> "Zoom"
+        ACT_FORMAT_PAGE -> "Formato"
+        ACT_HIDE -> "Ocultar VR"
+        ACT_ZOOM_OK -> "Confirmar"
+        ACT_ZOOM_CANCEL -> "Cancelar"
+        in ACT_LENS until ACT_LENS + 3 -> arrayOf("Perto", "Centro", "Longe")[id - ACT_LENS]
+        in ACT_ZOOM until ACT_ZOOM + 4 ->
+            "%.0f°".format(ScreenFormats.ZOOMS[formatSel][id - ACT_ZOOM])
+        in ACT_FORMAT until ACT_FORMAT + 3 -> ScreenFormats.NAMES[id - ACT_FORMAT]
+        else -> ""
+    }
+
+    private fun drawPage(c: Canvas) {
+        for (e in elements()) {
+            if (e.id == ACT_RECENTER) {
+                drawRecenterButton(c, e)
+                continue
+            }
+            val active = e.id == ACT_LENS + lensSel || e.id == ACT_ZOOM + zoomSel || e.id == ACT_FORMAT + formatSel
+            drawButton(c, e, caption(e.id), active)
+        }
+    }
 
     fun bitmapIfDirty(): Bitmap? {
         if (!dirty.getAndSet(false)) return null
@@ -307,14 +441,15 @@ class VrMenu {
             STATE_BUTTON -> drawButton(c, menuButton, "Menu", false)
             STATE_OPEN -> {
                 c.drawRoundRect(RectF(0f, 0f, TEX_W.toFloat(), TEX_H.toFloat()), 40f, 40f, panelPaint)
-                drawButton(c, elementOf(ACT_CLOSE), "X", false)
-                if (compact) {
-                    drawRecenterButton(c, elementOf(ACT_RECENTER))
-                    drawButton(c, elementOf(ACT_HIDE), "Ocultar VR", false)
+                if (page != PAGE_MAIN || compact) {
+                    drawPage(c)
                 } else {
+                    drawButton(c, elementOf(ACT_CLOSE), "X", false)
                     drawButton(c, elementOf(ACT_HOME), "Início", false)
+                    drawButton(c, elementOf(ACT_SETTINGS), "Ajustes", false)
                     drawRecenterButton(c, elementOf(ACT_RECENTER))
-                    c.drawText("${fmt(posSec)} / ${fmt(durSec)}", 0.25f * TEX_W, 0.20f * TEX_H, timePaint)
+                    // Tempo do vídeo entre a barra e os botões (o topo agora tem "Ajustes")
+                    c.drawText("${fmt(posSec)} / ${fmt(durSec)}", 0.06f * TEX_W, 0.505f * TEX_H, timePaint)
                     val frac = if (durSec > 0) posSec.toFloat() / durSec.toFloat() else 0f
                     drawBar(c, elementOf(ACT_SEEK), frac)
                     drawButton(c, elementOf(ACT_BACK), "-10s", false)

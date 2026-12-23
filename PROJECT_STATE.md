@@ -71,3 +71,9 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 - Removidos os avisos "jogo visível"; erros da captura agora vão para o log.
 - Aguardando: compilação no GitHub Actions e teste no aparelho.
 - Próximo (v1.8): menu de olhar, zoom em 4 níveis e formatos de tela.
+
+## v1.8.0
+- v1.7.0 validada no aparelho.
+- Menu de olhar com páginas: Lentes, Zoom (4 níveis, Confirmar/Cancelar) e Formato. No Cinema, via "Ajustes".
+- Formatos: Curvada, Plana compacta, Cinema grande; zoom guardado por formato e por modo (cinema_QuickAdjust.kt).
+- Aguardando compilação e teste.

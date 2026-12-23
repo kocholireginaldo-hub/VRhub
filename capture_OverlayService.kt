@@ -32,7 +32,7 @@ import androidx.core.app.NotificationCompat
  * Serviço em primeiro plano que hospeda a janela de sobreposição NÃO focalizável com a cena estéreo.
  * O jogo continua em primeiro plano e recebe o controle Bluetooth diretamente; a captura
  * (MediaProjection) alimenta a Surface do CinemaScene. Usa a calibração salva do visor.
- * Menu pelo olhar (compacto): Recentrar e Ocultar VR. Engrenagem: painel lateral de ajustes.
+ * Menu pelo olhar: Lentes, Zoom, Formato, Recentrar e Ocultar VR. Engrenagem: painel lateral de ajustes.
  */
 class OverlayService : Service() {
 
@@ -80,6 +80,7 @@ class OverlayService : Service() {
     private var panel: ControlPanel? = null
     private var gearButton: Button? = null
     private var gameParams: CalibrationParams? = null
+    private var quick: QuickAdjust? = null
     private val saveRunnable = Runnable { saveGameSettings() }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -290,6 +291,7 @@ class OverlayService : Service() {
             onHidePanel = { showPanel(false) }
         )
         panel = side
+        quick = QuickAdjust(this, sc, pxPerMm, game = true)
         val width = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 220f, resources.displayMetrics).toInt()
         val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics).toInt()
         root.addView(side.view, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
@@ -328,6 +330,8 @@ class OverlayService : Service() {
     }
 
     private fun handleMenuAction(action: Int) {
+        val side = panel
+        if (side != null) quick?.handle(action, side)
         when (action) {
             VrMenu.ACT_RECENTER -> scene?.requestRecenterCountdown()
             VrMenu.ACT_HIDE -> hideOverlay(true)
@@ -347,6 +351,7 @@ class OverlayService : Service() {
         manualHidden = manual
         autoHidden = !manual
         scene?.menu?.hide()
+        quick?.cancelZoom()
         mainHandler.removeCallbacks(saveRunnable)
         saveGameSettings()
         showPanel(false)
@@ -474,6 +479,8 @@ class OverlayService : Service() {
 
     private fun teardownOverlay() {
         removeRestoreButton()
+        quick?.cancelZoom()
+        quick = null
         // Salva alterações ainda pendentes do painel
         if (mainHandler.hasCallbacks(saveRunnable)) {
             mainHandler.removeCallbacks(saveRunnable)

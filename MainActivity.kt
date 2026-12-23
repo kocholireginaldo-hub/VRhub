@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var pxPerMm = CalibrationParams.FALLBACK_PX_PER_MM
 
     private lateinit var panel: ControlPanel
+    private val quick by lazy { QuickAdjust(this, cinemaScene, pxPerMm, game = false) }
     private var wasPlayingBeforeRecenter = false
 
     // Cinema
@@ -389,6 +390,7 @@ class MainActivity : Activity() {
                 am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(value * max), 0)
             }
         }
+        quick.handle(action, panel)
         refreshMenuInfo()
     }
 
@@ -465,6 +467,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         uiHandler.removeCallbacks(infoTicker)
+        quick.cancelZoom() // não salvar um zoom sem confirmação
         CinemaSettings.save(this, cinemaScene)
         headTracker.stop()
         videoPlayer.pause()

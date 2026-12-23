@@ -65,6 +65,13 @@ class ControlPanel(
         sync()
     }
 
+    /** Preset de lentes: 0 = Perto, 1 = Centro, 2 = Longe. */
+    fun applyPreset(index: Int) = preset(
+        floatArrayOf(
+            CalibrationParams.IPD_NEAR_MM, CalibrationParams.IPD_CENTER_MM, CalibrationParams.IPD_FAR_MM
+        )[index]
+    )
+
     fun toggleLoop() {
         checkLoop?.let { it.isChecked = !it.isChecked }
     }
