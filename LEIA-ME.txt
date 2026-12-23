@@ -1,5 +1,5 @@
-VR Hub v1.6.0
-Novo: Captura VR (jogo) - EXPERIMENTAL. Painel > Jogo (captura) > Captura VR (jogo). Roteiro completo em PROJECT_STATE.md.
-Removido: modo antigo de sobreposicao (divisao central agora sempre ligada).
-Ajustes do Cinema (tamanho, curvatura, distancia, lente) agora sao lembrados.
-Detalhes tecnicos da captura: capture_RELATORIO.md
+VR Hub v1.7.0
+Novo: engrenagem no Modo Jogo, com o mesmo painel de ajustes do Cinema.
+Tela do Jogo e do Cinema agora são ajustadas separadamente.
+Assinatura fixa: desinstale o app antigo uma última vez (anote sua calibração antes).
+Envie TODOS os arquivos, inclusive o debug.keystore.

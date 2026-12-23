@@ -62,3 +62,12 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 2. Testar a captura (v1.6) no aparelho com um jogo simples; medir latencia e fluidez.
 3. Lista de apps/jogos no launcher e abertura em modo Jogo.
 4. Profundidade 2D->3D e emuladores (experimental). Assinatura fixa e releases.
+
+## v1.7.0
+- Painel lateral extraído para ui_ControlPanel.kt, usado pelo Cinema e pelo Jogo.
+- Engrenagem no Modo Jogo, dentro da própria janela VR (sem segunda janela e sem foco). "Ocultar VR" continua só no menu de olhar.
+- Tela (distância, tamanho, curvatura) separada por modo; calibração do visor e lente são compartilhadas.
+- Assinatura fixa de teste (debug.keystore na raiz).
+- Removidos os avisos "jogo visível"; erros da captura agora vão para o log.
+- Aguardando: compilação no GitHub Actions e teste no aparelho.
+- Próximo (v1.8): menu de olhar, zoom em 4 níveis e formatos de tela.

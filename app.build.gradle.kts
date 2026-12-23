@@ -11,8 +11,18 @@ android {
         applicationId = "com.vrhub.proto"
         minSdk = 29
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.6.2"
+        versionCode = 11
+        versionName = "1.7.0"
+    }
+
+    // Assinatura fixa de teste: permite instalar uma versão por cima da outra
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

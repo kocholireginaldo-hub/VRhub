@@ -17,6 +17,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.Surface
 import android.view.View
@@ -30,7 +32,7 @@ import androidx.core.app.NotificationCompat
  * Serviço em primeiro plano que hospeda a janela de sobreposição NÃO focalizável com a cena estéreo.
  * O jogo continua em primeiro plano e recebe o controle Bluetooth diretamente; a captura
  * (MediaProjection) alimenta a Surface do CinemaScene. Usa a calibração salva do visor.
- * Menu pelo olhar (compacto): Recentrar e Parar.
+ * Menu pelo olhar (compacto): Recentrar e Ocultar VR. Engrenagem: painel lateral de ajustes.
  */
 class OverlayService : Service() {
 
@@ -73,7 +75,12 @@ class OverlayService : Service() {
     private var autoHidden = false
     private var autoHideEnabled = true
     private val toggleTimes = ArrayDeque<Long>()
-    private var diagToasts = 0
+
+    // Painel lateral do Modo Jogo (mesma janela da VR, sem foco)
+    private var panel: ControlPanel? = null
+    private var gearButton: Button? = null
+    private var gameParams: CalibrationParams? = null
+    private val saveRunnable = Runnable { saveGameSettings() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -206,7 +213,8 @@ class OverlayService : Service() {
         params.centerDivider = true
 
         val sc = CinemaScene().also { scene = it }
-        CinemaSettings.load(this, sc)
+        CinemaSettings.load(this, sc, game = true)
+        CinemaSettings.save(this, sc, game = true) // fixa a cópia inicial do Jogo
         sc.launcherMode = false
         sc.active = true
         sc.videoAspect = 16f / 9f
@@ -252,6 +260,8 @@ class OverlayService : Service() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
+        addPanel(root, sc, params, pxPerMm)
+
         overlayLp = lp
         try {
             windowManager?.addView(root, lp)
@@ -260,6 +270,61 @@ class OverlayService : Service() {
             Log.e(TAG, "Falha ao adicionar overlay (permissão de sobreposição concedida?)", e)
             stopCaptureAndSelf()
         }
+    }
+
+    private fun addPanel(root: FrameLayout, sc: CinemaScene, params: CalibrationParams, pxPerMm: Float) {
+        gameParams = params
+        // Mesmo tema da Activity, para o painel ter a mesma aparência do Cinema
+        val themed = ContextThemeWrapper(this, android.R.style.Theme_Material_NoActionBar)
+        val side = ControlPanel(
+            themed, sc, pxPerMm, params, null,
+            onParams = { p ->
+                gameParams = p
+                glView?.updateParams(p.copyOf())
+                sc.ipdMeters = p.separationPx / pxPerMm / 1000f
+            },
+            onChanged = {
+                mainHandler.removeCallbacks(saveRunnable)
+                mainHandler.postDelayed(saveRunnable, 500)
+            },
+            onHidePanel = { showPanel(false) }
+        )
+        panel = side
+        val width = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 220f, resources.displayMetrics).toInt()
+        val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics).toInt()
+        root.addView(side.view, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
+        val gear = Button(themed).apply {
+            text = "⚙"
+            textSize = 18f
+            setOnClickListener { showPanel(true) }
+        }
+        gearButton = gear
+        root.addView(gear, FrameLayout.LayoutParams(size, size, Gravity.END or Gravity.CENTER_VERTICAL))
+        showPanel(false)
+    }
+
+    private fun showPanel(show: Boolean) {
+        panel?.view?.visibility = if (show) View.VISIBLE else View.GONE
+        gearButton?.visibility = if (show) View.GONE else View.VISIBLE
+    }
+
+    private fun saveGameSettings() {
+        val sc = scene ?: return
+        CinemaSettings.save(this, sc, game = true)
+        gameParams?.let { ProfileManager(this).saveVisorProfile(it) }
+    }
+
+    /** Ao restaurar a VR, aplica calibração e lente que possam ter mudado no app. */
+    private fun reloadGameSettings() {
+        val sc = scene ?: return
+        CinemaSettings.load(this, sc, game = true)
+        val p = ProfileManager(this).loadVisorProfile() ?: return
+        p.overlapPx = 0f
+        p.centerDivider = true
+        gameParams = p
+        panel?.updateValues(p)
+        glView?.updateParams(p.copyOf())
+        sc.ipdMeters = p.separationPx / computePxPerMm() / 1000f
     }
 
     private fun handleMenuAction(action: Int) {
@@ -282,6 +347,9 @@ class OverlayService : Service() {
         manualHidden = manual
         autoHidden = !manual
         scene?.menu?.hide()
+        mainHandler.removeCallbacks(saveRunnable)
+        saveGameSettings()
+        showPanel(false)
         glView?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
         root.visibility = View.INVISIBLE
         lp.alpha = 0f
@@ -299,6 +367,7 @@ class OverlayService : Service() {
         val root = overlayRoot ?: return
         val lp = overlayLp ?: return
         if (!hidden) return
+        reloadGameSettings()
         hidden = false
         manualHidden = false
         autoHidden = false
@@ -360,10 +429,6 @@ class OverlayService : Service() {
      * Se isso oscilar demais (ex.: a própria sobreposição contar como "encobrindo"), desliga.
      */
     private fun onGameVisibility(visible: Boolean) {
-        if (diagToasts < 6) {
-            diagToasts++
-            Toast.makeText(this, "VR Hub: jogo visível = " + (if (visible) "sim" else "não"), Toast.LENGTH_SHORT).show()
-        }
         if (!autoHideEnabled) return
         val now = SystemClock.elapsedRealtime()
         toggleTimes.addLast(now)
@@ -409,6 +474,13 @@ class OverlayService : Service() {
 
     private fun teardownOverlay() {
         removeRestoreButton()
+        // Salva alterações ainda pendentes do painel
+        if (mainHandler.hasCallbacks(saveRunnable)) {
+            mainHandler.removeCallbacks(saveRunnable)
+            saveGameSettings()
+        }
+        panel = null
+        gearButton = null
         headTracker?.stop()
         headTracker = null
         scene?.onSurfaceReady = null

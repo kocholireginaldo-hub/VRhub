@@ -181,10 +181,10 @@ class CaptureController(private val context: Context) {
         mediaProjection?.let { proj ->
             try {
                 proj.unregisterCallback(projectionCallback)
-            } catch (e: Exception) { /* ignore */ }
+            } catch (e: Exception) { Log.w(TAG, "unregisterCallback falhou", e) }
             try {
                 proj.stop()
-            } catch (e: Exception) { /* ignore */ }
+            } catch (e: Exception) { Log.w(TAG, "MediaProjection.stop falhou", e) }
         }
         mediaProjection = null
         targetSurface = null
@@ -193,7 +193,7 @@ class CaptureController(private val context: Context) {
     private fun releaseVirtualDisplay() {
         try {
             virtualDisplay?.release()
-        } catch (e: Exception) { /* ignore */ }
+        } catch (e: Exception) { Log.w(TAG, "VirtualDisplay.release falhou", e) }
         virtualDisplay = null
     }
 
