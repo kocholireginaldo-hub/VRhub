@@ -94,3 +94,13 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 - O seletor é obrigatório: a captura precisa ser de app único (tela inteira capturaria a própria VR).
 - Lista de apps com ícones; botões do Launcher em largura total; painel com 250dp.
 - Guia de primeira abertura passa para a v1.9.3.
+
+## v1.9.3
+- Sem aba de Jogos nem favoritos: o botão "Abrir jogo" leva à lista do Android.
+- Launcher só de Cinema, com bloco "Abrir streaming"; com pastas, mostra só os vídeos delas.
+- Aguardando teste. Próximo: guia de primeira abertura.
+
+## v1.9.4
+- v1.9.3 validada no aparelho.
+- Guia de primeira abertura, botão "Guia de uso" no painel e aviso de jogos (ui_Guide.kt).
+- Ideias futuras: profundidade/3D (talvez com IA) e jogo 3D próprio dentro do app (aí o Launcher de jogos pode voltar).

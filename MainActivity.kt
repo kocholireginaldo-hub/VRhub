@@ -52,8 +52,6 @@ class MainActivity : Activity() {
     private var pxPerMm = CalibrationParams.FALLBACK_PX_PER_MM
 
     private lateinit var panel: ControlPanel
-    private var pendingApp: String? = null // app a abrir depois de autorizar a captura
-    private var capturedApp: String? = null // app escolhido na última autorização
     private val quick by lazy { QuickAdjust(this, cinemaScene, pxPerMm, game = false) }
     private var wasPlayingBeforeRecenter = false
 
@@ -152,6 +150,7 @@ class MainActivity : Activity() {
         }
 
         buildUi()
+        if (!Guide.seen(this)) showGuide() // primeira abertura
         hideSystemUI()
         pushParams()
         showLauncher()
@@ -241,12 +240,15 @@ class MainActivity : Activity() {
             override fun togglePlayPause() { videoPlayer.togglePlayPause() }
             override fun setLooping(loop: Boolean) { videoPlayer.setLooping(loop) }
             override fun startCapture() {
-                pendingApp = null
-                startCaptureFlow()
+                val open = { openExternalApp("Na lista do Android, toque no jogo") }
+                if (Guide.hideGameNotice(this@MainActivity)) {
+                    open()
+                } else {
+                    Guide.showGameNotice(rootLayout, this@MainActivity) { open() }
+                }
             }
             override fun stopCapture() { CaptureLauncher.stopOverlayService(this@MainActivity) }
-            override fun openLauncher(tab: Int) = showLauncher(tab)
-            override fun editApps(tab: Int) = chooseApps(tab)
+            override fun openLauncher() = showLauncher()
             override fun editFolders() = manageFolders()
             override fun showTestPattern() = this@MainActivity.showTestPattern()
             override fun toggleFps() {
@@ -258,10 +260,13 @@ class MainActivity : Activity() {
             this, cinemaScene, pxPerMm, params, quick, actions,
             onParams = { params = it; pushParams() },
             onChanged = {},
-            onHidePanel = { panelVisible = false; applyPanelVisibility() }
+            onHidePanel = { panelVisible = false; applyPanelVisibility() },
+            onGuide = { showGuide() }
         )
         return panel.view
     }
+
+    private fun showGuide() = Guide.show(rootLayout, this, cinemaScene, quick, panel)
 
     private fun pushParams() {
         glView.updateParams(params.copyOf())
@@ -295,24 +300,11 @@ class MainActivity : Activity() {
         CaptureLauncher.requestCaptureConsent(this, REQ_CAPTURE)
     }
 
-    private fun chooseApps(tab: Int) = AppLibrary.chooseApps(this, tab) { loadLibrary() }
-
     private fun manageFolders() = AppLibrary.manageFolders(this, REQ_FOLDER) { loadLibrary() }
 
-    /** Abre um jogo ou streaming; se a captura ainda não está ativa, pede autorização antes. */
-    private fun openApp(pkg: String) {
-        if (OverlayService.running && capturedApp == pkg) {
-            launchApp(pkg)
-            return
-        }
-        val name = try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-        } catch (e: PackageManager.NameNotFoundException) {
-            android.util.Log.w("MainActivity", "App não encontrado: $pkg", e)
-            pkg
-        }
-        Toast.makeText(this, "Na lista do Android, toque em $name", Toast.LENGTH_LONG).show()
-        pendingApp = pkg
+    /** Jogos e streaming: o usuário escolhe o app na própria lista do Android. */
+    private fun openExternalApp(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         if (OverlayService.running) {
             // A captura de app único fica presa ao app anterior: é preciso autorizar de novo
             CaptureLauncher.stopOverlayService(this)
@@ -322,17 +314,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun launchApp(pkg: String) {
-        val intent = packageManager.getLaunchIntentForPackage(pkg)
-        if (intent != null) {
-            startActivity(intent)
-        } else {
-            Toast.makeText(this, "Não foi possível abrir o app", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun showLauncher(tab: Int = cinemaScene.launcher.tab) {
-        cinemaScene.launcher.tab = tab
+    private fun showLauncher() {
         cinemaScene.countdown.cancel()
         videoPlayer.pause()
         cinemaScene.menu.hide()
@@ -365,22 +347,22 @@ class MainActivity : Activity() {
 
     private fun ensureLibraryLoaded() {
         loadLibrary() // atalhos e pastas aparecem mesmo sem a permissão de vídeos
-        if (cinemaScene.launcher.tab == AppLibrary.TAB_CINEMA && !hasMediaPermission() && !permissionAsked) {
+        if (!AppLibrary.hasFolders(this) && !hasMediaPermission() && !permissionAsked) {
             permissionAsked = true
             requestPermissions(arrayOf(mediaPermission()), REQ_PERM)
         }
     }
 
     private fun loadLibrary() {
-        val tab = cinemaScene.launcher.tab
         Thread {
-            var list = AppLibrary.shortcuts(this, tab)
-            if (tab == AppLibrary.TAB_CINEMA) {
-                list = list + AppLibrary.folderVideos(this)
-                if (hasMediaPermission()) list = list + VideoLibrary.query(this)
+            val stream = VideoItem(Uri.parse("stream:"), "Abrir streaming", 0L)
+            // Com pastas adicionadas, mostra só elas; sem pastas, a galeria inteira
+            val videos = when {
+                AppLibrary.hasFolders(this) -> AppLibrary.folderVideos(this)
+                hasMediaPermission() -> VideoLibrary.query(this)
+                else -> emptyList()
             }
-            // Ignora o resultado se a aba mudou durante a leitura
-            if (tab == cinemaScene.launcher.tab) cinemaScene.launcher.setItems(list)
+            cinemaScene.launcher.setItems(listOf(stream) + videos)
         }.start()
     }
 
@@ -404,14 +386,15 @@ class MainActivity : Activity() {
         when (action) {
             VrLauncher.ACT_OPEN -> {
                 val item = cinemaScene.launcher.itemAt(index)
-                if (item != null) when (item.uri.scheme) {
-                    "add" -> chooseApps(cinemaScene.launcher.tab)
-                    "app" -> openApp(item.uri.schemeSpecificPart)
-                    else -> playVideo(item.uri)
+                if (item != null) {
+                    if (item.uri.scheme == "stream") {
+                        openExternalApp("Toque no app de streaming. Se a tela ficar preta, o app bloqueia a captura.")
+                    } else {
+                        playVideo(item.uri)
+                    }
                 }
             }
             VrLauncher.ACT_PICK -> pickVideo()
-            VrLauncher.ACT_TAB -> showLauncher(index)
             VrLauncher.ACT_FOLDERS -> manageFolders()
             VrLauncher.ACT_CALIB -> showTestPattern()
         }
@@ -486,17 +469,7 @@ class MainActivity : Activity() {
                         "Captura ativa. Abra o jogo e coloque o celular no visor.",
                         Toast.LENGTH_LONG
                     ).show()
-                    val app = pendingApp
-                    pendingApp = null
-                    capturedApp = app
-                    if (app != null) {
-                        // Dá tempo da sobreposição VR subir antes de abrir o app
-                        uiHandler.postDelayed({ launchApp(app) }, 800)
-                    } else {
-                        moveTaskToBack(true)
-                    }
-                } else {
-                    pendingApp = null
+                    moveTaskToBack(true)
                 }
             }
         }

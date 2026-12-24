@@ -29,7 +29,8 @@ class ControlPanel(
     private val cinema: CinemaActions?,
     private val onParams: (CalibrationParams) -> Unit,
     private val onChanged: () -> Unit,
-    private val onHidePanel: () -> Unit
+    private val onHidePanel: () -> Unit,
+    private val onGuide: () -> Unit
 ) {
 
     /** Ações que só existem no Cinema. */
@@ -40,8 +41,7 @@ class ControlPanel(
         fun setLooping(loop: Boolean)
         fun startCapture()
         fun stopCapture()
-        fun openLauncher(tab: Int)
-        fun editApps(tab: Int)
+        fun openLauncher()
         fun editFolders()
         fun showTestPattern()
         fun toggleFps()
@@ -106,7 +106,7 @@ class ControlPanel(
         val mode = quick.format()
         for (b in modeButtons) tint(b, b.tag == mode)
         postureButton.text = if (scene.leveled) "Sentado (tela nivelada)" else "Deitado (segue o olhar)"
-        captureButton?.text = if (OverlayService.running) "Parar captura" else "Captura VR (jogo)"
+        captureButton?.text = if (OverlayService.running) "Parar captura" else "Abrir jogo"
         for (update in summaries) update()
     }
 
@@ -269,6 +269,8 @@ class ControlPanel(
             }
         )
 
+        full(top, btn("Guia de uso") { onGuide() })
+
         val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
         // Sempre visível
@@ -307,18 +309,13 @@ class ControlPanel(
             }
             checkLoop = loop
             media.addView(loop)
-            val capture = btn("Captura VR (jogo)") {
+            val capture = btn("Abrir jogo") {
                 if (OverlayService.running) actions.stopCapture() else actions.startCapture()
                 view.postDelayed({ refreshState() }, 700)
             }
             captureButton = capture
             full(media, capture)
-            full(media, btn("Launcher Cinema") { actions.openLauncher(AppLibrary.TAB_CINEMA) })
-            full(media, btn("Launcher Jogos") { actions.openLauncher(AppLibrary.TAB_GAMES) })
-            row(media,
-                btn("+ Streaming") { actions.editApps(AppLibrary.TAB_CINEMA) },
-                btn("+ Jogos") { actions.editApps(AppLibrary.TAB_GAMES) }
-            )
+            full(media, btn("Abrir Launcher") { actions.openLauncher() })
             full(media, btn("Pastas de vídeos") { actions.editFolders() })
         }
 

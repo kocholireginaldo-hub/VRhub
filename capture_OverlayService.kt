@@ -294,7 +294,8 @@ class OverlayService : Service() {
                 mainHandler.removeCallbacks(saveRunnable)
                 mainHandler.postDelayed(saveRunnable, 500)
             },
-            onHidePanel = { showPanel(false) }
+            onHidePanel = { showPanel(false) },
+            onGuide = { panel?.let { Guide.show(root, themed, sc, adjust, it) } }
         )
         panel = side
         val width = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 250f, resources.displayMetrics).toInt()
