@@ -1,3 +1,3 @@
-VR Hub v1.9.1
-Launcher com abas Cinema e Jogos, atalhos de apps e pastas de vídeos.
-Instala por cima da 1.9.0 (não desinstale).
+VR Hub v1.9.2
+Ícones na lista de apps, botões do painel ajustados e correção do fluxo do Launcher.
+Instala por cima da 1.9.1 (não desinstale).

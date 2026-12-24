@@ -6,9 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.TextView
 
 /** Atalhos de apps (jogos e streaming) e pastas de vídeo escolhidos pelo usuário. */
@@ -70,18 +75,46 @@ object AppLibrary {
         }
         AlertDialog.Builder(activity)
             .setCustomTitle(title)
-            .setMultiChoiceItems(
-                apps.map { it.second }.toTypedArray(),
-                BooleanArray(apps.size) { apps[it].first in selected }
-            ) { _, i, checked ->
-                if (checked) selected.add(apps[i].first) else selected.remove(apps[i].first)
-            }
+            .setView(appList(activity, apps, selected))
             .setPositiveButton("Salvar") { _, _ ->
                 prefs(activity).edit().putStringSet(key(tab), selected).apply()
                 onDone()
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    /** Lista de apps com ícone e caixa de marcação. */
+    private fun appList(activity: Activity, apps: List<Pair<String, String>>, selected: MutableSet<String>): ListView {
+        val size = (36 * activity.resources.displayMetrics.density).toInt()
+        val icons = HashMap<String, Drawable?>()
+        val adapter = object : ArrayAdapter<String>(
+            activity, android.R.layout.simple_list_item_multiple_choice, apps.map { it.second }
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = super.getView(position, convertView, parent) as TextView
+                val pkg = apps[position].first
+                val icon = icons.getOrPut(pkg) {
+                    try {
+                        activity.packageManager.getApplicationIcon(pkg).apply { setBounds(0, 0, size, size) }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Sem ícone para $pkg", e)
+                        null
+                    }
+                }
+                row.setCompoundDrawables(icon, null, null, null)
+                row.compoundDrawablePadding = size / 3
+                return row
+            }
+        }
+        return ListView(activity).apply {
+            this.adapter = adapter
+            choiceMode = ListView.CHOICE_MODE_MULTIPLE
+            apps.forEachIndexed { i, app -> setItemChecked(i, app.first in selected) }
+            setOnItemClickListener { _, _, i, _ ->
+                if (isItemChecked(i)) selected.add(apps[i].first) else selected.remove(apps[i].first)
+            }
+        }
     }
 
     /** Lista as pastas adicionadas (tocar remove) e permite adicionar outra. */

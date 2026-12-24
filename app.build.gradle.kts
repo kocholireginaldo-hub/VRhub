@@ -11,8 +11,8 @@ android {
         applicationId = "com.vrhub.proto"
         minSdk = 29
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.9.1"
+        versionCode = 15
+        versionName = "1.9.2"
     }
 
     // Assinatura fixa de teste: permite instalar uma versão por cima da outra

@@ -88,3 +88,9 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 - v1.9.0 validada no aparelho; YouTube funciona pela captura.
 - Launcher com abas Cinema (streaming, pastas, vídeos) e Jogos; atalhos adicionados pelo usuário (cinema_AppLibrary.kt).
 - Aguardando compilação e teste. Próximo: v1.9.2, guia de primeira abertura.
+
+## v1.9.2
+- Launcher: aviso de qual app tocar no seletor do Android; trocar de app pede nova autorização.
+- O seletor é obrigatório: a captura precisa ser de app único (tela inteira capturaria a própria VR).
+- Lista de apps com ícones; botões do Launcher em largura total; painel com 250dp.
+- Guia de primeira abertura passa para a v1.9.3.

@@ -313,10 +313,8 @@ class ControlPanel(
             }
             captureButton = capture
             full(media, capture)
-            row(media,
-                btn("Launcher Cinema") { actions.openLauncher(AppLibrary.TAB_CINEMA) },
-                btn("Launcher Jogos") { actions.openLauncher(AppLibrary.TAB_GAMES) }
-            )
+            full(media, btn("Launcher Cinema") { actions.openLauncher(AppLibrary.TAB_CINEMA) })
+            full(media, btn("Launcher Jogos") { actions.openLauncher(AppLibrary.TAB_GAMES) })
             row(media,
                 btn("+ Streaming") { actions.editApps(AppLibrary.TAB_CINEMA) },
                 btn("+ Jogos") { actions.editApps(AppLibrary.TAB_GAMES) }

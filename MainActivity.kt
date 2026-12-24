@@ -53,6 +53,7 @@ class MainActivity : Activity() {
 
     private lateinit var panel: ControlPanel
     private var pendingApp: String? = null // app a abrir depois de autorizar a captura
+    private var capturedApp: String? = null // app escolhido na última autorização
     private val quick by lazy { QuickAdjust(this, cinemaScene, pxPerMm, game = false) }
     private var wasPlayingBeforeRecenter = false
 
@@ -206,7 +207,7 @@ class MainActivity : Activity() {
         controlPanel = buildControlPanel()
         rootLayout.addView(
             controlPanel,
-            FrameLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            FrameLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 gravity = Gravity.END
             }
         )
@@ -239,7 +240,10 @@ class MainActivity : Activity() {
             override fun seekBy(ms: Int) { videoPlayer.seekBy(ms) }
             override fun togglePlayPause() { videoPlayer.togglePlayPause() }
             override fun setLooping(loop: Boolean) { videoPlayer.setLooping(loop) }
-            override fun startCapture() = startCaptureFlow()
+            override fun startCapture() {
+                pendingApp = null
+                startCaptureFlow()
+            }
             override fun stopCapture() { CaptureLauncher.stopOverlayService(this@MainActivity) }
             override fun openLauncher(tab: Int) = showLauncher(tab)
             override fun editApps(tab: Int) = chooseApps(tab)
@@ -297,11 +301,23 @@ class MainActivity : Activity() {
 
     /** Abre um jogo ou streaming; se a captura ainda não está ativa, pede autorização antes. */
     private fun openApp(pkg: String) {
-        if (OverlayService.running) {
+        if (OverlayService.running && capturedApp == pkg) {
             launchApp(pkg)
+            return
+        }
+        val name = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: PackageManager.NameNotFoundException) {
+            android.util.Log.w("MainActivity", "App não encontrado: $pkg", e)
+            pkg
+        }
+        Toast.makeText(this, "Na lista do Android, toque em $name", Toast.LENGTH_LONG).show()
+        pendingApp = pkg
+        if (OverlayService.running) {
+            // A captura de app único fica presa ao app anterior: é preciso autorizar de novo
+            CaptureLauncher.stopOverlayService(this)
+            uiHandler.postDelayed({ startCaptureFlow() }, 700)
         } else {
-            pendingApp = pkg
-            Toast.makeText(this, "Confirme a captura da tela inteira no celular", Toast.LENGTH_LONG).show()
             startCaptureFlow()
         }
     }
@@ -472,6 +488,7 @@ class MainActivity : Activity() {
                     ).show()
                     val app = pendingApp
                     pendingApp = null
+                    capturedApp = app
                     if (app != null) {
                         // Dá tempo da sobreposição VR subir antes de abrir o app
                         uiHandler.postDelayed({ launchApp(app) }, 800)
