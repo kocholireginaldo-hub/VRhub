@@ -40,7 +40,9 @@ class ControlPanel(
         fun setLooping(loop: Boolean)
         fun startCapture()
         fun stopCapture()
-        fun openLauncher()
+        fun openLauncher(tab: Int)
+        fun editApps(tab: Int)
+        fun editFolders()
         fun showTestPattern()
         fun toggleFps()
     }
@@ -311,7 +313,15 @@ class ControlPanel(
             }
             captureButton = capture
             full(media, capture)
-            full(media, btn("Abrir Launcher") { actions.openLauncher() })
+            row(media,
+                btn("Launcher Cinema") { actions.openLauncher(AppLibrary.TAB_CINEMA) },
+                btn("Launcher Jogos") { actions.openLauncher(AppLibrary.TAB_GAMES) }
+            )
+            row(media,
+                btn("+ Streaming") { actions.editApps(AppLibrary.TAB_CINEMA) },
+                btn("+ Jogos") { actions.editApps(AppLibrary.TAB_GAMES) }
+            )
+            full(media, btn("Pastas de vídeos") { actions.editFolders() })
         }
 
         val optics = section(col, "optics", "Tela e Óptica", false) {

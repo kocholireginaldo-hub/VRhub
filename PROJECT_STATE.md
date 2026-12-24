@@ -83,3 +83,8 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 - Modos: Sala de TV (padrão em instalação nova), Cinema e Imersivo; Sentado (tela nivelada) / Deitado.
 - Painel retrátil com topo fixo (ui_ControlPanel.kt); Restaurar com confirmação.
 - Aguardando compilação e teste. Próximo: v1.9.1, guia de primeira abertura.
+
+## v1.9.1
+- v1.9.0 validada no aparelho; YouTube funciona pela captura.
+- Launcher com abas Cinema (streaming, pastas, vídeos) e Jogos; atalhos adicionados pelo usuário (cinema_AppLibrary.kt).
+- Aguardando compilação e teste. Próximo: v1.9.2, guia de primeira abertura.

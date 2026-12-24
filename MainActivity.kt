@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var pxPerMm = CalibrationParams.FALLBACK_PX_PER_MM
 
     private lateinit var panel: ControlPanel
+    private var pendingApp: String? = null // app a abrir depois de autorizar a captura
     private val quick by lazy { QuickAdjust(this, cinemaScene, pxPerMm, game = false) }
     private var wasPlayingBeforeRecenter = false
 
@@ -75,6 +76,7 @@ class MainActivity : Activity() {
         const val REQ_CAPTURE = 4001
         const val REQ_OVERLAY = 4002
         const val REQ_NOTIF = 4003
+        const val REQ_FOLDER = 1003
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -239,7 +241,9 @@ class MainActivity : Activity() {
             override fun setLooping(loop: Boolean) { videoPlayer.setLooping(loop) }
             override fun startCapture() = startCaptureFlow()
             override fun stopCapture() { CaptureLauncher.stopOverlayService(this@MainActivity) }
-            override fun openLauncher() = showLauncher()
+            override fun openLauncher(tab: Int) = showLauncher(tab)
+            override fun editApps(tab: Int) = chooseApps(tab)
+            override fun editFolders() = manageFolders()
             override fun showTestPattern() = this@MainActivity.showTestPattern()
             override fun toggleFps() {
                 fpsVisible = !fpsVisible
@@ -287,7 +291,32 @@ class MainActivity : Activity() {
         CaptureLauncher.requestCaptureConsent(this, REQ_CAPTURE)
     }
 
-    private fun showLauncher() {
+    private fun chooseApps(tab: Int) = AppLibrary.chooseApps(this, tab) { loadLibrary() }
+
+    private fun manageFolders() = AppLibrary.manageFolders(this, REQ_FOLDER) { loadLibrary() }
+
+    /** Abre um jogo ou streaming; se a captura ainda não está ativa, pede autorização antes. */
+    private fun openApp(pkg: String) {
+        if (OverlayService.running) {
+            launchApp(pkg)
+        } else {
+            pendingApp = pkg
+            Toast.makeText(this, "Confirme a captura da tela inteira no celular", Toast.LENGTH_LONG).show()
+            startCaptureFlow()
+        }
+    }
+
+    private fun launchApp(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+            startActivity(intent)
+        } else {
+            Toast.makeText(this, "Não foi possível abrir o app", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showLauncher(tab: Int = cinemaScene.launcher.tab) {
+        cinemaScene.launcher.tab = tab
         cinemaScene.countdown.cancel()
         videoPlayer.pause()
         cinemaScene.menu.hide()
@@ -315,24 +344,27 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
         else Manifest.permission.READ_EXTERNAL_STORAGE
 
+    private fun hasMediaPermission() =
+        checkSelfPermission(mediaPermission()) == PackageManager.PERMISSION_GRANTED
+
     private fun ensureLibraryLoaded() {
-        if (checkSelfPermission(mediaPermission()) == PackageManager.PERMISSION_GRANTED) {
-            loadLibrary()
-        } else if (!permissionAsked) {
+        loadLibrary() // atalhos e pastas aparecem mesmo sem a permissão de vídeos
+        if (cinemaScene.launcher.tab == AppLibrary.TAB_CINEMA && !hasMediaPermission() && !permissionAsked) {
             permissionAsked = true
-            cinemaScene.launcher.statusText = "Permita o acesso aos vídeos no aviso do celular"
-            cinemaScene.launcher.markDirty()
             requestPermissions(arrayOf(mediaPermission()), REQ_PERM)
-        } else {
-            cinemaScene.launcher.statusText = "Sem acesso aos vídeos: use \"Escolher arquivo\""
-            cinemaScene.launcher.markDirty()
         }
     }
 
     private fun loadLibrary() {
+        val tab = cinemaScene.launcher.tab
         Thread {
-            val list = VideoLibrary.query(this)
-            cinemaScene.launcher.setItems(list)
+            var list = AppLibrary.shortcuts(this, tab)
+            if (tab == AppLibrary.TAB_CINEMA) {
+                list = list + AppLibrary.folderVideos(this)
+                if (hasMediaPermission()) list = list + VideoLibrary.query(this)
+            }
+            // Ignora o resultado se a aba mudou durante a leitura
+            if (tab == cinemaScene.launcher.tab) cinemaScene.launcher.setItems(list)
         }.start()
     }
 
@@ -347,8 +379,7 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 loadLibrary()
             } else {
-                cinemaScene.launcher.statusText = "Sem acesso aos vídeos: use \"Escolher arquivo\""
-                cinemaScene.launcher.markDirty()
+                Toast.makeText(this, "Sem acesso aos vídeos: use \"Escolher arquivo\" ou Pastas", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -357,9 +388,15 @@ class MainActivity : Activity() {
         when (action) {
             VrLauncher.ACT_OPEN -> {
                 val item = cinemaScene.launcher.itemAt(index)
-                if (item != null) playVideo(item.uri)
+                if (item != null) when (item.uri.scheme) {
+                    "add" -> chooseApps(cinemaScene.launcher.tab)
+                    "app" -> openApp(item.uri.schemeSpecificPart)
+                    else -> playVideo(item.uri)
+                }
             }
             VrLauncher.ACT_PICK -> pickVideo()
+            VrLauncher.ACT_TAB -> showLauncher(index)
+            VrLauncher.ACT_FOLDERS -> manageFolders()
             VrLauncher.ACT_CALIB -> showTestPattern()
         }
     }
@@ -409,6 +446,13 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            REQ_FOLDER -> {
+                val uri = data?.data
+                if (resultCode == RESULT_OK && uri != null) {
+                    AppLibrary.addFolder(this, uri)
+                    loadLibrary()
+                }
+            }
             REQ_VIDEO -> {
                 if (resultCode == RESULT_OK) {
                     val uri = data?.data ?: return
@@ -426,7 +470,16 @@ class MainActivity : Activity() {
                         "Captura ativa. Abra o jogo e coloque o celular no visor.",
                         Toast.LENGTH_LONG
                     ).show()
-                    moveTaskToBack(true)
+                    val app = pendingApp
+                    pendingApp = null
+                    if (app != null) {
+                        // Dá tempo da sobreposição VR subir antes de abrir o app
+                        uiHandler.postDelayed({ launchApp(app) }, 800)
+                    } else {
+                        moveTaskToBack(true)
+                    }
+                } else {
+                    pendingApp = null
                 }
             }
         }

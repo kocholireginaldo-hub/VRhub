@@ -49,6 +49,8 @@ object VideoLibrary {
     }
 
     fun thumbnail(context: Context, uri: Uri): Bitmap? {
+        if (uri.scheme == "app") return AppLibrary.icon(context, uri.schemeSpecificPart)
+        if (uri.scheme == "add") return null
         return try {
             context.contentResolver.loadThumbnail(uri, Size(480, 270), null)
         } catch (e: Exception) {

@@ -1,3 +1,3 @@
-VR Hub v1.9.0
-Novos modos (Sala de TV, Cinema, Imersivo), Sentado/Deitado e painel retrátil.
-Instala por cima da 1.8.0 (não desinstale).
+VR Hub v1.9.1
+Launcher com abas Cinema e Jogos, atalhos de apps e pastas de vídeos.
+Instala por cima da 1.9.0 (não desinstale).
