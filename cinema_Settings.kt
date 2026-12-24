@@ -11,6 +11,12 @@ object CinemaSettings {
     /** Tela (distância, tamanho, curvatura) é separada por modo; a lente (k1, k2, fov) é do visor. */
     fun load(context: Context, scene: CinemaScene, game: Boolean = false) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Instalação nova começa no modo Sala de TV; quem já ajustou mantém a sua tela
+        if (!p.contains("dist") && !p.contains("angle")) {
+            scene.screenAngleDeg = ScreenFormats.DEFAULT_ANGLE[1]
+            scene.curvature = 0f
+        }
+        scene.leveled = p.getBoolean("seated", true)
         scene.screenDistance = p.getFloat("dist", scene.screenDistance)
         scene.screenAngleDeg = p.getFloat("angle", scene.screenAngleDeg)
         scene.curvature = p.getFloat("curve", scene.curvature)

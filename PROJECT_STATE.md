@@ -77,3 +77,9 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 - Menu de olhar com páginas: Lentes, Zoom (4 níveis, Confirmar/Cancelar) e Formato. No Cinema, via "Ajustes".
 - Formatos: Curvada, Plana compacta, Cinema grande; zoom guardado por formato e por modo (cinema_QuickAdjust.kt).
 - Aguardando compilação e teste.
+
+## v1.9.0
+- v1.8.0 validada no aparelho; ajuste do FOV resolveu a tela "acompanhando" a cabeça.
+- Modos: Sala de TV (padrão em instalação nova), Cinema e Imersivo; Sentado (tela nivelada) / Deitado.
+- Painel retrátil com topo fixo (ui_ControlPanel.kt); Restaurar com confirmação.
+- Aguardando compilação e teste. Próximo: v1.9.1, guia de primeira abertura.

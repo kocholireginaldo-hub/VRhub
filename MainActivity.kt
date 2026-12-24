@@ -43,7 +43,7 @@ class MainActivity : Activity() {
     private lateinit var profileManager: ProfileManager
     private lateinit var rootLayout: FrameLayout
     private lateinit var fpsText: TextView
-    private lateinit var controlPanel: ScrollView
+    private lateinit var controlPanel: View
     private lateinit var btnShowPanel: Button
 
     private var params = CalibrationParams.createDefault()
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         setContentView(rootLayout)
     }
 
-    private fun buildControlPanel(): ScrollView {
+    private fun buildControlPanel(): View {
         val actions = object : ControlPanel.CinemaActions {
             override fun pickVideo() = this@MainActivity.pickVideo()
             override fun seekBy(ms: Int) { videoPlayer.seekBy(ms) }
@@ -247,7 +247,7 @@ class MainActivity : Activity() {
             }
         }
         panel = ControlPanel(
-            this, cinemaScene, pxPerMm, params, actions,
+            this, cinemaScene, pxPerMm, params, quick, actions,
             onParams = { params = it; pushParams() },
             onChanged = {},
             onHidePanel = { panelVisible = false; applyPanelVisibility() }

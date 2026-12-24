@@ -5,7 +5,7 @@ import kotlin.math.abs
 
 /** Formatos de tela e níveis de zoom (tamanho angular em graus). */
 object ScreenFormats {
-    val NAMES = arrayOf("Curvada", "Plana compacta", "Cinema grande")
+    val NAMES = arrayOf("Imersivo", "Sala de TV", "Cinema")
     val ZOOMS = arrayOf(
         floatArrayOf(100f, 115f, 130f, 145f),
         floatArrayOf(65f, 75f, 85f, 95f),
@@ -25,13 +25,13 @@ class QuickAdjust(
     private val prefix = if (game) "game_" else ""
     private var zoomBefore: Float? = null
 
-    private fun format(): Int {
+    fun format(): Int {
         // Sem formato salvo, deduz pela tela atual para não alterar o que o usuário já ajustou
         val guess = if (scene.curvature >= 0.05f) 0 else if (scene.screenAngleDeg <= 97f) 1 else 2
         return prefs.getInt(prefix + "format", guess).coerceIn(0, 2)
     }
 
-    private fun selectFormat(next: Int) {
+    fun selectFormat(next: Int) {
         cancelZoom()
         val old = format()
         if (next != old) {
@@ -45,6 +45,13 @@ class QuickAdjust(
             prefs.edit().putInt(prefix + "format", next).apply()
         }
         CinemaSettings.save(context, scene, game)
+    }
+
+    /** Sentado = tela nivelada; Deitado = tela na direção do olhar. */
+    fun setSeated(seated: Boolean) {
+        scene.leveled = seated
+        prefs.edit().putBoolean("seated", seated).apply()
+        scene.requestRecenterCountdown()
     }
 
     /** Desfaz um zoom ainda não confirmado. */
@@ -66,6 +73,7 @@ class QuickAdjust(
                 CinemaSettings.save(context, scene, game)
             }
             VrMenu.ACT_ZOOM_CANCEL -> cancelZoom()
+            VrMenu.ACT_POSTURE -> setSeated(!scene.leveled)
             in VrMenu.ACT_FORMAT until VrMenu.ACT_FORMAT + 3 -> selectFormat(action - VrMenu.ACT_FORMAT)
         }
         panel.updateValues(panel.params)
@@ -80,6 +88,6 @@ class QuickAdjust(
         val lens = presets.indexOfFirst { abs(it - ipd) < 0.5f }
         val f = format()
         val zoom = ScreenFormats.ZOOMS[f].indexOfFirst { abs(it - scene.screenAngleDeg) < 0.5f }
-        scene.menu.setAdjust(lens, zoom, f)
+        scene.menu.setAdjust(lens, zoom, f, scene.leveled)
     }
 }

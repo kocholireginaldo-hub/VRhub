@@ -38,6 +38,9 @@ class OverlayService : Service() {
 
     companion object {
         private const val TAG = "OverlayService"
+        /** Usado pelo painel do app para alternar entre iniciar e parar a captura. */
+        @Volatile var running = false
+            private set
         private const val CHANNEL_ID = "vrhub_capture"
         private const val NOTIFICATION_ID = 3401
 
@@ -262,6 +265,7 @@ class OverlayService : Service() {
         }
 
         addPanel(root, sc, params, pxPerMm)
+        running = true
 
         overlayLp = lp
         try {
@@ -277,8 +281,10 @@ class OverlayService : Service() {
         gameParams = params
         // Mesmo tema da Activity, para o painel ter a mesma aparência do Cinema
         val themed = ContextThemeWrapper(this, android.R.style.Theme_Material_NoActionBar)
+        val adjust = QuickAdjust(this, sc, pxPerMm, game = true)
+        quick = adjust
         val side = ControlPanel(
-            themed, sc, pxPerMm, params, null,
+            themed, sc, pxPerMm, params, adjust, null,
             onParams = { p ->
                 gameParams = p
                 glView?.updateParams(p.copyOf())
@@ -291,7 +297,6 @@ class OverlayService : Service() {
             onHidePanel = { showPanel(false) }
         )
         panel = side
-        quick = QuickAdjust(this, sc, pxPerMm, game = true)
         val width = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 220f, resources.displayMetrics).toInt()
         val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics).toInt()
         root.addView(side.view, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
@@ -478,6 +483,7 @@ class OverlayService : Service() {
     }
 
     private fun teardownOverlay() {
+        running = false
         removeRestoreButton()
         quick?.cancelZoom()
         quick = null

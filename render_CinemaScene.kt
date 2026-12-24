@@ -226,6 +226,7 @@ class CinemaScene {
     @Volatile var k2 = 0f
     @Volatile var fovDeg = 90f
     @Volatile var trackingEnabled = true
+    @Volatile var leveled = true // Sentado: tela em pé e na altura do horizonte
     @Volatile var recenterRequested = true
     @Volatile var ipdMeters = 0.0585f
     @Volatile private var bufW = 0
@@ -563,14 +564,32 @@ class CinemaScene {
      * deitado ou reclinado, pois não depende de o olhar estar na horizontal.
      */
     private fun computeBasis(r: FloatArray) {
-        val fx = -r[2]
-        val fy = -r[5]
-        val fz = -r[8]
+        var fx = -r[2]
+        var fy = -r[5]
+        var fz = -r[8]
         var ux = r[1]
         var uy = r[4]
         var uz = r[7]
 
-        if (kotlin.math.abs(fz) < 0.85f) {
+        if (leveled) {
+            var hx = fx
+            var hy = fy
+            // Olhando quase para o chão ou teto, a direção vem do topo da cabeça
+            if (kotlin.math.abs(fz) > 0.9f) {
+                val s = if (fz < 0f) 1f else -1f
+                hx = s * ux
+                hy = s * uy
+            }
+            val hn = sqrt(hx * hx + hy * hy)
+            if (hn > 0.0001f) {
+                fx = hx / hn
+                fy = hy / hn
+                fz = 0f
+                ux = 0f
+                uy = 0f
+                uz = 1f
+            }
+        } else if (kotlin.math.abs(fz) < 0.85f) {
             var gx = -fz * fx
             var gy = -fz * fy
             var gz = 1f - fz * fz

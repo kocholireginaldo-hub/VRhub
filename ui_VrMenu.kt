@@ -36,6 +36,7 @@ class VrMenu {
         const val ACT_LENS_PAGE = 14
         const val ACT_ZOOM_PAGE = 15
         const val ACT_FORMAT_PAGE = 16
+        const val ACT_POSTURE = 17
         const val ACT_LENS = 20   // 20..22
         const val ACT_ZOOM = 30   // 30..33
         const val ACT_FORMAT = 40 // 40..42
@@ -98,7 +99,10 @@ class VrMenu {
     )
     private val settingsElements = adjustRow() + listOf(close, back)
     private val lensElements = optionRow(ACT_LENS) + listOf(close, back)
-    private val formatElements = optionRow(ACT_FORMAT) + listOf(close, back)
+    // Ordem na tela: Sala de TV, Cinema, Imersivo
+    private val formatElements = intArrayOf(1, 2, 0).mapIndexed { col, mode ->
+        El(ACT_FORMAT + mode, 0.04f + col * 0.31f, 0.28f, 0.30f, 0.30f)
+    } + listOf(close, back, El(ACT_POSTURE, 0.20f, 0.64f, 0.60f, 0.28f))
     private val zoomElements = (0..3).map { El(ACT_ZOOM + it, 0.04f + it * 0.235f, 0.28f, 0.215f, 0.28f) } +
         listOf(
             close, back,
@@ -111,6 +115,7 @@ class VrMenu {
     @Volatile private var lensSel = -1
     @Volatile private var zoomSel = -1
     @Volatile private var formatSel = 0
+    @Volatile private var seated = true
     private var blockNext = false
 
     private fun elements(): List<El> = when (page) {
@@ -122,7 +127,8 @@ class VrMenu {
     }
 
     /** Destaques das opções atuais (vem da thread principal). */
-    fun setAdjust(lens: Int, zoom: Int, format: Int) {
+    fun setAdjust(lens: Int, zoom: Int, format: Int, seated: Boolean) {
+        this.seated = seated
         lensSel = lens
         zoomSel = zoom
         formatSel = format
@@ -410,7 +416,8 @@ class VrMenu {
         ACT_BACK -> "Voltar"
         ACT_LENS_PAGE -> "Lentes"
         ACT_ZOOM_PAGE -> "Zoom"
-        ACT_FORMAT_PAGE -> "Formato"
+        ACT_FORMAT_PAGE -> "Modo"
+        ACT_POSTURE -> if (seated) "Sentado" else "Deitado"
         ACT_HIDE -> "Ocultar VR"
         ACT_ZOOM_OK -> "Confirmar"
         ACT_ZOOM_CANCEL -> "Cancelar"
