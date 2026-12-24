@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Tela inicial do VR Hub: abas Cinema e Jogos, com vídeos e atalhos de apps escolhida pelo olhar (segurar a bolinha ~1,4 s).
+ * Tela inicial do VR Hub: vídeos e o bloco "Abrir streaming" escolhida pelo olhar (segurar a bolinha ~1,4 s).
  * update() roda na thread do GL; setItems()/setThumb() vêm de outras threads.
  */
 class VrLauncher {
@@ -25,9 +25,7 @@ class VrLauncher {
         const val ACT_OPEN = 1
         const val ACT_PICK = 2
         const val ACT_CALIB = 3
-        const val ACT_TAB = 4
         const val ACT_FOLDERS = 5
-        private const val ID_TAB = 30 // 30 = Cinema, 31 = Jogos
         private const val ID_FOLDERS = 32
         private const val ID_PREV = 20
         private const val ID_NEXT = 21
@@ -41,8 +39,6 @@ class VrLauncher {
     }
 
     private class El(val id: Int, val x: Float, val y: Float, val w: Float, val h: Float)
-
-    @Volatile var tab = AppLibrary.TAB_CINEMA
 
     var onAction: ((Int, Int) -> Unit)? = null
     var onNeedThumbs: ((List<VideoItem>) -> Unit)? = null
@@ -139,8 +135,6 @@ class VrLauncher {
     private val pickBtn = El(ID_PICK, 0.50f, 0.89f, 0.24f, 0.085f)
     private val calibBtn = El(ID_CALIB, 0.76f, 0.89f, 0.21f, 0.085f)
 
-    private val cinemaTab = El(ID_TAB, 0.22f, 0.025f, 0.18f, 0.10f)
-    private val gamesTab = El(ID_TAB + 1, 0.42f, 0.025f, 0.18f, 0.10f)
     private val foldersBtn = El(ID_FOLDERS, 0.76f, 0.025f, 0.21f, 0.10f)
 
     private fun elements(): List<El> {
@@ -148,12 +142,8 @@ class VrLauncher {
         for (i in visibleItems().indices) list.add(tile(i))
         if (page > 0) list.add(prevBtn)
         if (page < pageCount() - 1) list.add(nextBtn)
-        list.add(cinemaTab)
-        list.add(gamesTab)
-        if (tab == AppLibrary.TAB_CINEMA) {
-            list.add(pickBtn)
-            list.add(foldersBtn)
-        }
+        list.add(pickBtn)
+        list.add(foldersBtn)
         list.add(calibBtn)
         return list
     }
@@ -205,7 +195,6 @@ class VrLauncher {
                 val index = page * PER_PAGE + (el.id - ID_TILE)
                 onAction?.invoke(ACT_OPEN, index)
             }
-            el.id == ID_TAB || el.id == ID_TAB + 1 -> onAction?.invoke(ACT_TAB, el.id - ID_TAB)
             el.id == ID_FOLDERS -> onAction?.invoke(ACT_FOLDERS, 0)
             el.id == ID_PREV -> changePage(-1)
             el.id == ID_NEXT -> changePage(1)
@@ -249,9 +238,7 @@ class VrLauncher {
         val c = Canvas(bmp)
         c.drawRect(0f, 0f, TEX_W.toFloat(), TEX_H.toFloat(), bgPaint)
         c.drawText("VR Hub", 0.03f * TEX_W, 0.105f * TEX_H, titlePaint)
-        drawButton(c, cinemaTab, if (tab == AppLibrary.TAB_CINEMA) "● Cinema" else "Cinema")
-        drawButton(c, gamesTab, if (tab == AppLibrary.TAB_GAMES) "● Jogos" else "Jogos")
-        if (tab == AppLibrary.TAB_CINEMA) drawButton(c, foldersBtn, "Pastas")
+        drawButton(c, foldersBtn, "Pastas")
 
         val vis = visibleItems()
         for ((i, item) in vis.withIndex()) {
@@ -261,15 +248,9 @@ class VrLauncher {
             val thumbRect = RectF(r.left + 10f, r.top + 10f, r.right - 10f, r.top + 10f + (r.width() - 20f) * 9f / 16f)
             val thumb = thumbs[item.uri.toString()]
             val scheme = item.uri.scheme
-            if (scheme == "add") {
+            if (scheme == "stream") {
                 c.drawRoundRect(thumbRect, 14f, 14f, btnPaint)
-                c.drawText("+", thumbRect.centerX(), thumbRect.centerY() + 30f, plusPaint)
-            } else if (scheme == "app" && thumb != null) {
-                // Ícone do app centralizado, sem cortar
-                val half = thumbRect.height() * 0.4f
-                val cx = thumbRect.centerX()
-                val cy = thumbRect.centerY()
-                c.drawBitmap(thumb, null, RectF(cx - half, cy - half, cx + half, cy + half), null)
+                c.drawText("▶", thumbRect.centerX(), thumbRect.centerY() + 30f, plusPaint)
             } else if (thumb != null) {
                 val srcW = thumb.width.toFloat()
                 val srcH = thumb.height.toFloat()
@@ -301,7 +282,7 @@ class VrLauncher {
         if (page > 0) drawButton(c, prevBtn, "< Anterior")
         if (page < pageCount() - 1) drawButton(c, nextBtn, "Próxima >")
         c.drawText("${page + 1}/${pageCount()}", 0.37f * TEX_W, 0.945f * TEX_H, smallPaint)
-        if (tab == AppLibrary.TAB_CINEMA) drawButton(c, pickBtn, "Escolher arquivo")
+        drawButton(c, pickBtn, "Escolher arquivo")
         drawButton(c, calibBtn, "Calibração")
         return bmp
     }

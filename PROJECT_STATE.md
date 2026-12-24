@@ -101,6 +101,6 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 - Aguardando teste. Próximo: guia de primeira abertura.
 
 ## v1.9.4
-- v1.9.3 validada no aparelho.
+- v1.9.3 não foi instalada isoladamente; testar junto com a v1.9.4.
 - Guia de primeira abertura, botão "Guia de uso" no painel e aviso de jogos (ui_Guide.kt).
 - Ideias futuras: profundidade/3D (talvez com IA) e jogo 3D próprio dentro do app (aí o Launcher de jogos pode voltar).
