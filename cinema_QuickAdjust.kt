@@ -74,6 +74,10 @@ class QuickAdjust(
             }
             VrMenu.ACT_ZOOM_CANCEL -> cancelZoom()
             VrMenu.ACT_POSTURE -> setSeated(!scene.leveled)
+            in VrMenu.ACT_DEPTH until VrMenu.ACT_DEPTH + 4 -> {
+                scene.setDepthLevel(action - VrMenu.ACT_DEPTH)
+                CinemaSettings.save(context, scene, game)
+            }
             in VrMenu.ACT_FORMAT until VrMenu.ACT_FORMAT + 3 -> selectFormat(action - VrMenu.ACT_FORMAT)
         }
         panel.updateValues(panel.params)
@@ -88,6 +92,6 @@ class QuickAdjust(
         val lens = presets.indexOfFirst { abs(it - ipd) < 0.5f }
         val f = format()
         val zoom = ScreenFormats.ZOOMS[f].indexOfFirst { abs(it - scene.screenAngleDeg) < 0.5f }
-        scene.menu.setAdjust(lens, zoom, f, scene.leveled)
+        scene.menu.setAdjust(lens, zoom, f, scene.leveled, scene.depthLevel())
     }
 }

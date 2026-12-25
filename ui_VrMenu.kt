@@ -37,9 +37,11 @@ class VrMenu {
         const val ACT_ZOOM_PAGE = 15
         const val ACT_FORMAT_PAGE = 16
         const val ACT_POSTURE = 17
+        const val ACT_DEPTH_PAGE = 18
         const val ACT_LENS = 20   // 20..22
         const val ACT_ZOOM = 30   // 30..33
         const val ACT_FORMAT = 40 // 40..42
+        const val ACT_DEPTH = 60  // 60..63
         const val ACT_ZOOM_OK = 50
         const val ACT_ZOOM_CANCEL = 51
 
@@ -48,6 +50,7 @@ class VrMenu {
         private const val PAGE_LENS = 2
         private const val PAGE_ZOOM = 3
         private const val PAGE_FORMAT = 4
+        private const val PAGE_DEPTH = 5
 
         const val TEX_W = 1024
         const val TEX_H = 512
@@ -84,9 +87,10 @@ class VrMenu {
     private val back = El(ACT_BACK, 0.03f, 0.03f, 0.24f, 0.17f)
 
     private fun adjustRow() = listOf(
-        El(ACT_LENS_PAGE, 0.04f, 0.28f, 0.30f, 0.28f),
-        El(ACT_ZOOM_PAGE, 0.35f, 0.28f, 0.30f, 0.28f),
-        El(ACT_FORMAT_PAGE, 0.66f, 0.28f, 0.30f, 0.28f)
+        El(ACT_LENS_PAGE, 0.04f, 0.28f, 0.22f, 0.28f),
+        El(ACT_ZOOM_PAGE, 0.285f, 0.28f, 0.22f, 0.28f),
+        El(ACT_FORMAT_PAGE, 0.53f, 0.28f, 0.22f, 0.28f),
+        El(ACT_DEPTH_PAGE, 0.775f, 0.28f, 0.185f, 0.28f)
     )
 
     private fun optionRow(first: Int) =
@@ -98,6 +102,8 @@ class VrMenu {
         El(ACT_HIDE, 0.51f, 0.62f, 0.45f, 0.30f)
     )
     private val settingsElements = adjustRow() + listOf(close, back)
+    private val depthElements = (0..3).map { El(ACT_DEPTH + it, 0.04f + it * 0.235f, 0.34f, 0.215f, 0.34f) } +
+        listOf(close, back)
     private val lensElements = optionRow(ACT_LENS) + listOf(close, back)
     // Ordem na tela: Sala de TV, Cinema, Imersivo
     private val formatElements = intArrayOf(1, 2, 0).mapIndexed { col, mode ->
@@ -116,6 +122,7 @@ class VrMenu {
     @Volatile private var zoomSel = -1
     @Volatile private var formatSel = 0
     @Volatile private var seated = true
+    @Volatile private var depthSel = 0
     private var blockNext = false
 
     private fun elements(): List<El> = when (page) {
@@ -123,12 +130,14 @@ class VrMenu {
         PAGE_LENS -> lensElements
         PAGE_ZOOM -> zoomElements
         PAGE_FORMAT -> formatElements
+        PAGE_DEPTH -> depthElements
         else -> if (compact) compactElements else openElements
     }
 
     /** Destaques das opções atuais (vem da thread principal). */
-    fun setAdjust(lens: Int, zoom: Int, format: Int, seated: Boolean) {
+    fun setAdjust(lens: Int, zoom: Int, format: Int, seated: Boolean, depth: Int = 0) {
         this.seated = seated
+        depthSel = depth
         lensSel = lens
         zoomSel = zoom
         formatSel = format
@@ -318,6 +327,7 @@ class VrMenu {
             ACT_LENS_PAGE -> openPage(PAGE_LENS)
             ACT_ZOOM_PAGE -> openPage(PAGE_ZOOM)
             ACT_FORMAT_PAGE -> openPage(PAGE_FORMAT)
+            ACT_DEPTH_PAGE -> openPage(PAGE_DEPTH)
             ACT_BACK -> if (page == PAGE_MAIN) {
                 onAction?.invoke(ACT_BACK, 0f) // no menu principal é o -10s do vídeo
             } else {
@@ -417,6 +427,7 @@ class VrMenu {
         ACT_LENS_PAGE -> "Lentes"
         ACT_ZOOM_PAGE -> "Zoom"
         ACT_FORMAT_PAGE -> "Modo"
+        ACT_DEPTH_PAGE -> "3D"
         ACT_POSTURE -> if (seated) "Sentado" else "Deitado"
         ACT_HIDE -> "Ocultar VR"
         ACT_ZOOM_OK -> "Confirmar"
@@ -425,6 +436,7 @@ class VrMenu {
         in ACT_ZOOM until ACT_ZOOM + 4 ->
             "%.0f°".format(ScreenFormats.ZOOMS[formatSel][id - ACT_ZOOM])
         in ACT_FORMAT until ACT_FORMAT + 3 -> ScreenFormats.NAMES[id - ACT_FORMAT]
+        in ACT_DEPTH until ACT_DEPTH + 4 -> arrayOf("Desligado", "Suave", "Médio", "Forte")[id - ACT_DEPTH]
         else -> ""
     }
 
@@ -434,7 +446,8 @@ class VrMenu {
                 drawRecenterButton(c, e)
                 continue
             }
-            val active = e.id == ACT_LENS + lensSel || e.id == ACT_ZOOM + zoomSel || e.id == ACT_FORMAT + formatSel
+            val active = e.id == ACT_LENS + lensSel || e.id == ACT_ZOOM + zoomSel ||
+                e.id == ACT_FORMAT + formatSel || e.id == ACT_DEPTH + depthSel
             drawButton(c, e, caption(e.id), active)
         }
     }

@@ -26,6 +26,8 @@ object CinemaSettings {
             scene.screenAngleDeg = p.getFloat(GAME + "angle", scene.screenAngleDeg)
             scene.curvature = p.getFloat(GAME + "curve", scene.curvature)
         }
+        scene.depthIntensity = p.getFloat((if (game) GAME else "") + "depth", 0f)
+        scene.depthConvergence = p.getFloat("depth_conv", scene.depthConvergence)
         scene.k1 = p.getFloat("k1", scene.k1)
         scene.k2 = p.getFloat("k2", scene.k2)
         scene.fovDeg = p.getFloat("fov", scene.fovDeg)
@@ -37,6 +39,8 @@ object CinemaSettings {
             .putFloat(prefix + "dist", scene.screenDistance)
             .putFloat(prefix + "angle", scene.screenAngleDeg)
             .putFloat(prefix + "curve", scene.curvature)
+            .putFloat(prefix + "depth", scene.depthIntensity)
+            .putFloat("depth_conv", scene.depthConvergence)
             .putFloat("k1", scene.k1)
             .putFloat("k2", scene.k2)
             .putFloat("fov", scene.fovDeg)

@@ -1,6 +1,6 @@
 # PROJECT_STATE - VR Hub (Android, VR Box G10 + Galaxy S24 Ultra)
 
-Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura validada no Resident Evil 4). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
+Ultima atualizacao: v2.0.0 (motor 3D 2D->3D, experimental). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
 
 ## Arquitetura (decisoes)
 - Kotlin + OpenGL ES 3.0, shaders proprios. Sem Cardboard SDK / Unity (mais flexibilidade para calibracao).
@@ -22,6 +22,18 @@ Ultima atualizacao: v1.6.2 (Ocultar/Restaurar VR + ocultacao automatica; captura
 - Fluxo (feito com o celular FORA do visor): 1) abrir o jogo; 2) voltar ao VR Hub; 3) painel > "Captura VR (jogo)"; 4) permitir "Exibir sobre outros apps" e notificacoes (so na primeira vez); 5) no dialogo do Android escolher "Um unico app" e o jogo; 6) abrir o jogo pelos recentes e colocar o celular no visor.
 - A sobreposicao (TYPE_APPLICATION_OVERLAY, nao focalizavel e nao tocavel) fica sobre o jogo; o jogo mantem foco e recebe o controle Bluetooth direto. Menu pelo olhar compacto: Recentrar (contagem de 5 s) e Parar.
 - Limites conhecidos: jogo precisa estar aberto para aparecer no dialogo; apps com FLAG_SECURE/DRM nao sao capturados; no Android 14+ o consentimento e por sessao; latencia ainda nao medida.
+
+## Estado lido do repositorio na v1.9.4 (versoes 1.7 a 1.9.4 feitas fora desta sessao)
+- Arquivos presentes alem dos anteriores: ui_ControlPanel.kt (painel compartilhado em secoes retrateis, usado no app e na sobreposicao), cinema_QuickAdjust.kt (lentes, zoom em 4 niveis com Confirmar/Cancelar, 3 formatos de tela: Imersivo / Sala de TV / Cinema, Sentado/Deitado), cinema_AppLibrary.kt (lista de apps/jogos), ui_Guide.kt (guia de uso).
+- Pendente de teste do proprietario: v1.9.x.
+
+## Motor 3D (v2.0.0 - EXPERIMENTAL)
+- Decisao do proprietario: o foco e 2D->3D para videos E jogos (conteudo 3D lado a lado fica para depois; e trivial de somar).
+- Como funciona: a cada quadro novo, uma passagem pequena (256x144) gera um mapa de profundidade em textura R8 (perto=1, longe=0) com mistura temporal. No shader da tela virtual, cada olho amostra o quadro deslocado horizontalmente em (profundidade - convergencia) x intensidade, com 3 iteracoes para refinar (parallax). Deslocamento maximo por olho = 0,5 grau na intensidade 1,0 (escala pelo tamanho angular da tela, para manter o conforto).
+- Fonte de profundidade ATUAL = heuristica simples (parte de baixo = perto, leve luminosidade/nitidez), so para validar o motor, os controles e o desempenho. NAO e IA.
+- Controles: menu de olhar > Ajustes > 3D (Desligado/Suave/Medio/Forte = 0/0,6/1,0/1,5) e painel > "3D (profundidade)" (intensidade 0-200% e plano da tela/convergencia). Intensidade e salva por modo (Cinema e Jogo separados); convergencia e comum.
+- Proximo: trocar a heuristica por IA (MiDaS small via LiteRT/TFLite GPU, depois Depth Anything V2 Small). Numeros do fabricante: Depth Anything V2 Small ~59 ms no NPU do S24 (modelo de 94 MB); MiDaS small quantizado ~1 ms em S23 Ultra (16,6 MB) e fp16 de ~33 MB roda na GPU. O modelo deve ser baixado pelo workflow na hora de compilar (limite de 25 MB por arquivo no site do GitHub).
+- Limites esperados: falhas nas bordas de objetos, textos/HUD podem se deformar, jogos pesados aumentam aquecimento; conteudo nunca sera igual a 3D nativo.
 
 ## REGRA DE ENTRADA (controles)
 - Modo Cinema/Launcher: o app consome o controle Bluetooth (A play/pausa, L1/R1 -/+10s, Y recentraliza; volume = volume do sistema).

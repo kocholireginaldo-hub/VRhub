@@ -331,6 +331,17 @@ class ControlPanel(
         slider(optics, 0f, 1f, { "Curvatura: %.0f%%".format(it * 100f) },
             { scene.curvature }) { scene.curvature = it }
 
+        val depth3d = section(col, "depth3d", "3D (profundidade)", false) {
+            if (scene.depthIntensity > 0.05f) "ligado %.0f%%".format(scene.depthIntensity * 100f) else "desligado"
+        }
+        depth3d.addView(text("Experimental: estima a profundidade de vídeos e jogos 2D.", 10f).apply {
+            setTextColor(Color.GRAY)
+        })
+        slider(depth3d, 0f, 2f, { if (it < 0.05f) "3D: desligado" else "3D: intensidade %.0f%%".format(it * 100f) },
+            { scene.depthIntensity }) { scene.depthIntensity = it }
+        slider(depth3d, 0f, 1f, { "Plano da tela (convergência): %.0f%%".format(it * 100f) },
+            { scene.depthConvergence }) { scene.depthConvergence = it }
+
         val fine = section(col, "fine", "Calibração fina", false) { "" }
         calibSlider(fine, 200f, 1200f, { "Largura: %.0f".format(it) },
             { params.windowWidthPx }) { params.windowWidthPx = it }

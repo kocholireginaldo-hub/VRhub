@@ -24,6 +24,51 @@ class CinemaScene {
     companion object {
         private const val TAG = "CinemaScene"
 
+        const val DEPTH_W = 256
+        const val DEPTH_H = 144
+        /** Deslocamento máximo por olho (em graus) quando a profundidade vai de longe a perto. */
+        private const val DEPTH_MAX_DEG = 0.5f
+        val DEPTH_LEVELS = floatArrayOf(0f, 0.6f, 1.0f, 1.5f)
+
+        private val DEPTH_VERTEX_SHADER = """
+            #version 300 es
+            out vec2 vUv;
+            void main() {
+                vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+                vUv = p;
+                gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+            }
+        """.trimIndent()
+
+        /**
+         * Profundidade simples (sem IA), só para validar o motor 3D: parte de baixo da imagem = perto,
+         * com leve ajuda de luminosidade e nitidez. A IA entra depois no lugar deste passo.
+         */
+        private val DEPTH_FRAGMENT_SHADER = """
+            #version 300 es
+            #extension GL_OES_EGL_image_external_essl3 : require
+            precision highp float;
+            in vec2 vUv;
+            out vec4 o;
+            uniform samplerExternalOES uVideo;
+            uniform mat4 uTexMatrix;
+
+            float lumAt(vec2 uv) {
+                vec2 tc = (uTexMatrix * vec4(uv, 0.0, 1.0)).xy;
+                return dot(texture(uVideo, tc).rgb, vec3(0.299, 0.587, 0.114));
+            }
+
+            void main() {
+                float l0 = lumAt(vUv);
+                float l1 = lumAt(vUv + vec2(0.004, 0.0));
+                float l2 = lumAt(vUv + vec2(0.0, 0.007));
+                float sharp = clamp((abs(l0 - l1) + abs(l0 - l2)) * 8.0, 0.0, 1.0);
+                float near = 1.0 - vUv.y;
+                float d = 0.80 * near + 0.12 * l0 + 0.08 * sharp;
+                o = vec4(d, 0.0, 0.0, 1.0);
+            }
+        """.trimIndent()
+
         private val FRAGMENT_SHADER = """
             #version 300 es
             #extension GL_OES_EGL_image_external_essl3 : require
@@ -63,6 +108,10 @@ class CinemaScene {
             uniform int uShowReticle;
             uniform sampler2D uHudTex;
             uniform int uHudOn;
+            uniform sampler2D uDepthTex;
+            uniform int uDepthOn;
+            uniform float uDepthAmount;
+            uniform float uDepthConv;
 
             float sdCircle(vec2 p, float r) {
                 return length(p) - r;
@@ -159,6 +208,17 @@ class CinemaScene {
                         }
                     } else if (uHasVideo == 1) {
                         vec2 su = vec2(x, y) * 0.5 + 0.5;
+                        if (uDepthOn == 1) {
+                            // 2D -> 3D: cada olho enxerga o quadro deslocado conforme a profundidade
+                            // (perto = 1, longe = 0). Esquerdo: perto vai para a direita; direito: esquerda.
+                            float es = uEyeX >= 0.0 ? 1.0 : -1.0;
+                            vec2 s = su;
+                            for (int i = 0; i < 3; i++) {
+                                float dd = texture(uDepthTex, s).r;
+                                s.x = su.x + es * uDepthAmount * (dd - uDepthConv);
+                            }
+                            su = s;
+                        }
                         vec2 tc = (uTexMatrix * vec4(su, 0.0, 1.0)).xy;
                         color = texture(uVideo, tc).rgb;
                     } else {
@@ -236,6 +296,35 @@ class CinemaScene {
     val menu = VrMenu()
     val launcher = VrLauncher()
     @Volatile var launcherMode = false
+
+    // ----- Motor 3D (2D -> 3D por profundidade) -----
+    /** 0 = desligado; 1.0 = efeito médio. */
+    @Volatile var depthIntensity = 0f
+    /** Nível de profundidade que fica no plano da tela (0 = longe, 1 = perto). */
+    @Volatile var depthConvergence = 0.4f
+    private var depthProgram = 0
+    private var depthTex = 0
+    private var depthFbo = 0
+    private var uDepthVideo = 0
+    private var uDepthTexMatrix = 0
+    private var uDepthTex = 0
+    private var uDepthOn = 0
+    private var uDepthAmount = 0
+    private var uDepthConv = 0
+    private var depthValid = false
+    private var depthStale = true
+
+    fun depthLevel(): Int {
+        for (i in DEPTH_LEVELS.indices) {
+            if (kotlin.math.abs(depthIntensity - DEPTH_LEVELS[i]) < 0.05f) return i
+        }
+        return -1
+    }
+
+    fun setDepthLevel(level: Int) {
+        depthIntensity = DEPTH_LEVELS[level.coerceIn(0, DEPTH_LEVELS.size - 1)]
+    }
+
     var head: HeadTracker? = null
     var onSurfaceReady: ((Surface) -> Unit)? = null
 
@@ -325,6 +414,11 @@ class CinemaScene {
         menuTex = 0
         launcherTex = 0
         hudTex = 0
+        depthProgram = 0
+        depthTex = 0
+        depthFbo = 0
+        depthValid = false
+        depthStale = true
         ready = false
         failed = false
         videoVisible = false
@@ -334,6 +428,9 @@ class CinemaScene {
     fun release() {
         if (program != 0) {
             GLES30.glDeleteProgram(program)
+        }
+        if (depthProgram != 0) {
+            GLES30.glDeleteProgram(depthProgram)
         }
         invalidateGl()
     }
@@ -397,6 +494,10 @@ class CinemaScene {
         uHoverRect = GLES30.glGetUniformLocation(program, "uHoverRect")
         uDwell = GLES30.glGetUniformLocation(program, "uDwell")
         uShowReticle = GLES30.glGetUniformLocation(program, "uShowReticle")
+        uDepthTex = GLES30.glGetUniformLocation(program, "uDepthTex")
+        uDepthOn = GLES30.glGetUniformLocation(program, "uDepthOn")
+        uDepthAmount = GLES30.glGetUniformLocation(program, "uDepthAmount")
+        uDepthConv = GLES30.glGetUniformLocation(program, "uDepthConv")
 
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
@@ -434,6 +535,7 @@ class CinemaScene {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        createDepthResources()
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         menu.markDirty()
         launcher.markDirty()
@@ -452,18 +554,94 @@ class CinemaScene {
         return true
     }
 
+    /** Textura R8 + FBO + programa da passagem de profundidade. Se falhar, o 3D fica indisponível. */
+    private fun createDepthResources() {
+        depthProgram = ShaderProgram.createProgram(DEPTH_VERTEX_SHADER, DEPTH_FRAGMENT_SHADER)
+        if (depthProgram == 0) {
+            Log.e(TAG, "Programa de profundidade falhou - 3D indisponível")
+            return
+        }
+        uDepthVideo = GLES30.glGetUniformLocation(depthProgram, "uVideo")
+        uDepthTexMatrix = GLES30.glGetUniformLocation(depthProgram, "uTexMatrix")
+
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        depthTex = ids[0]
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R8, DEPTH_W, DEPTH_H, 0,
+            GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        val fb = IntArray(1)
+        GLES30.glGenFramebuffers(1, fb, 0)
+        depthFbo = fb[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, depthFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, depthTex, 0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "FBO de profundidade incompleto: $status - 3D indisponível")
+            depthFbo = 0
+        }
+        depthValid = false
+        depthStale = true
+    }
+
+    /** Calcula o mapa de profundidade do quadro atual (misturando com o anterior para não piscar). */
+    private fun runDepthPass(first: Boolean) {
+        if (depthProgram == 0 || depthFbo == 0) return
+        val vp = IntArray(4)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, vp, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, depthFbo)
+        GLES30.glViewport(0, 0, DEPTH_W, DEPTH_H)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendColor(0f, 0f, 0f, if (first) 1f else 0.25f)
+        GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA)
+        GLES30.glUseProgram(depthProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        GLES30.glUniform1i(uDepthVideo, 0)
+        GLES30.glUniformMatrix4fv(uDepthTexMatrix, 1, false, texMatrix, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(vp[0], vp[1], vp[2], vp[3])
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        depthValid = true
+    }
+
     /** Prepara o quadro (textura de vídeo e orientação). Retorna false se o Cinema não puder desenhar. */
     fun beginFrame(): Boolean {
         if (!ensureGl()) return false
 
+        var newFrame = false
         if (frameAvailable.getAndSet(false)) {
             try {
                 surfaceTexture?.updateTexImage()
                 surfaceTexture?.getTransformMatrix(texMatrix)
                 videoVisible = true
+                newFrame = true
             } catch (e: Exception) {
                 Log.w(TAG, "updateTexImage falhou", e)
             }
+        }
+
+        val wantDepth = depthIntensity > 0.001f && !launcherMode && videoVisible
+        if (wantDepth) {
+            if (newFrame || depthStale) {
+                runDepthPass(!depthValid)
+                depthStale = false
+            }
+        } else {
+            depthValid = false
+            depthStale = true
         }
 
         val h = head
@@ -724,6 +902,16 @@ class CinemaScene {
         GLES30.glUniform1i(uHudTex, 3)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glUniform1i(uHudOn, if (!launcherMode && countdown.running) 1 else 0)
+
+        // 2D -> 3D
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTex)
+        GLES30.glUniform1i(uDepthTex, 4)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        val depthOn = depthIntensity > 0.001f && depthValid && !launcherMode && videoVisible
+        GLES30.glUniform1i(uDepthOn, if (depthOn) 1 else 0)
+        GLES30.glUniform1f(uDepthAmount, depthIntensity * DEPTH_MAX_DEG / maxOf(screenAngleDeg, 20f))
+        GLES30.glUniform1f(uDepthConv, depthConvergence)
     }
 
     /** eyeSign: -1 para o olho esquerdo, +1 para o direito. */
