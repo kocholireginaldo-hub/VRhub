@@ -4,3 +4,5 @@ Instala por cima da 1.9.3 (não desinstale).
 
 
 v2.0.0 - Motor 3D (experimental): menu de olhar > Ajustes > 3D, ou painel > 3D (profundidade). Hoje usa profundidade simples (sem IA); a IA vem na proxima etapa.
+
+v2.1.0 - IA de profundidade (MiDaS): na primeira vez com o 3D ligado o app baixa o modelo (33 MB, precisa de internet). Painel > 3D (profundidade) > IA de profundidade.

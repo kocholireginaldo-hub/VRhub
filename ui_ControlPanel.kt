@@ -337,6 +337,10 @@ class ControlPanel(
         depth3d.addView(text("Experimental: estima a profundidade de vídeos e jogos 2D.", 10f).apply {
             setTextColor(Color.GRAY)
         })
+        depth3d.addView(check("IA de profundidade (baixa 33 MB na 1ª vez)", scene.depthUseAi) {
+            scene.depthUseAi = it
+            onChanged()
+        })
         slider(depth3d, 0f, 2f, { if (it < 0.05f) "3D: desligado" else "3D: intensidade %.0f%%".format(it * 100f) },
             { scene.depthIntensity }) { scene.depthIntensity = it }
         slider(depth3d, 0f, 1f, { "Plano da tela (convergência): %.0f%%".format(it * 100f) },

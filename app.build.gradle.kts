@@ -11,8 +11,13 @@ android {
         applicationId = "com.vrhub.proto"
         minSdk = 29
         targetSdk = 34
-        versionCode = 18
-        versionName = "2.0.0"
+        versionCode = 19
+        versionName = "2.1.0"
+
+        // Só o 64 bits (o S24 Ultra): menos peso no APK com a biblioteca de IA
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
     }
 
     // Assinatura fixa de teste: permite instalar uma versão por cima da outra
@@ -44,4 +49,9 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("com.google.code.gson:gson:2.11.0")
+
+    // IA de profundidade (MiDaS small) com aceleração por GPU
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
 }

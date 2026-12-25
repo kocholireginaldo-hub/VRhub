@@ -117,6 +117,7 @@ class MainActivity : Activity() {
 
         headTracker = HeadTracker(this) { windowManager.defaultDisplay.rotation }
         cinemaScene = CinemaScene()
+        cinemaScene.aiDepth = DepthEstimator(this)
         CinemaSettings.load(this, cinemaScene)
         cinemaScene.head = headTracker
         videoPlayer = VideoPlayer(this)
@@ -526,6 +527,7 @@ class MainActivity : Activity() {
         super.onDestroy()
         thumbExecutor.shutdownNow()
         videoPlayer.release()
+        cinemaScene.aiDepth?.release()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

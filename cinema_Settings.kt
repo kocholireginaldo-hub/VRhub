@@ -28,6 +28,7 @@ object CinemaSettings {
         }
         scene.depthIntensity = p.getFloat((if (game) GAME else "") + "depth", 0f)
         scene.depthConvergence = p.getFloat("depth_conv", scene.depthConvergence)
+        scene.depthUseAi = p.getBoolean("depth_ai", true)
         scene.k1 = p.getFloat("k1", scene.k1)
         scene.k2 = p.getFloat("k2", scene.k2)
         scene.fovDeg = p.getFloat("fov", scene.fovDeg)
@@ -41,6 +42,7 @@ object CinemaSettings {
             .putFloat(prefix + "curve", scene.curvature)
             .putFloat(prefix + "depth", scene.depthIntensity)
             .putFloat("depth_conv", scene.depthConvergence)
+            .putBoolean("depth_ai", scene.depthUseAi)
             .putFloat("k1", scene.k1)
             .putFloat("k2", scene.k2)
             .putFloat("fov", scene.fovDeg)

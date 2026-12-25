@@ -4,6 +4,9 @@ import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import android.os.SystemClock
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,6 +26,25 @@ class CinemaScene {
 
     companion object {
         private const val TAG = "CinemaScene"
+
+        /** Intervalo mínimo entre quadros enviados à IA (~15 por segundo). */
+        private const val AI_PERIOD_MS = 66L
+
+        private val AI_INPUT_FRAGMENT_SHADER = """
+            #version 300 es
+            #extension GL_OES_EGL_image_external_essl3 : require
+            precision highp float;
+            in vec2 vUv;
+            out vec4 o;
+            uniform samplerExternalOES uVideo;
+            uniform mat4 uTexMatrix;
+            void main() {
+                // Linha 0 do buffer = topo da imagem (é assim que a IA espera)
+                vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+                vec2 tc = (uTexMatrix * vec4(uv, 0.0, 1.0)).xy;
+                o = vec4(texture(uVideo, tc).rgb, 1.0);
+            }
+        """.trimIndent()
 
         const val DEPTH_W = 256
         const val DEPTH_H = 144
@@ -314,6 +336,24 @@ class CinemaScene {
     private var depthValid = false
     private var depthStale = true
 
+    // ----- IA de profundidade -----
+    @Volatile var depthUseAi = true
+    var aiDepth: DepthEstimator? = null
+    private var aiTex = 0
+    private var aiInTex = 0
+    private var aiInFbo = 0
+    private var aiInProgram = 0
+    private var uAiVideo = 0
+    private var uAiTexMatrix = 0
+    private var aiValid = false
+    private var usingAi = false
+    private var aiFrameDirty = false
+    private var lastAiSubmit = 0L
+    private val aiReadBuf: ByteBuffer =
+        ByteBuffer.allocateDirect(DepthEstimator.SIZE * DepthEstimator.SIZE * 4).order(ByteOrder.nativeOrder())
+    private val aiUploadBuf: ByteBuffer =
+        ByteBuffer.allocateDirect(DepthEstimator.SIZE * DepthEstimator.SIZE).order(ByteOrder.nativeOrder())
+
     fun depthLevel(): Int {
         for (i in DEPTH_LEVELS.indices) {
             if (kotlin.math.abs(depthIntensity - DEPTH_LEVELS[i]) < 0.05f) return i
@@ -419,6 +459,12 @@ class CinemaScene {
         depthFbo = 0
         depthValid = false
         depthStale = true
+        aiTex = 0
+        aiInTex = 0
+        aiInFbo = 0
+        aiInProgram = 0
+        aiValid = false
+        usingAi = false
         ready = false
         failed = false
         videoVisible = false
@@ -431,6 +477,9 @@ class CinemaScene {
         }
         if (depthProgram != 0) {
             GLES30.glDeleteProgram(depthProgram)
+        }
+        if (aiInProgram != 0) {
+            GLES30.glDeleteProgram(aiInProgram)
         }
         invalidateGl()
     }
@@ -593,6 +642,96 @@ class CinemaScene {
         }
         depthValid = false
         depthStale = true
+        createAiResources()
+    }
+
+    /** Texturas, FBO e programa para enviar quadros à IA e receber o mapa dela. */
+    private fun createAiResources() {
+        aiInProgram = ShaderProgram.createProgram(DEPTH_VERTEX_SHADER, AI_INPUT_FRAGMENT_SHADER)
+        if (aiInProgram == 0) {
+            Log.e(TAG, "Programa de entrada da IA falhou - IA de profundidade indisponível")
+            return
+        }
+        uAiVideo = GLES30.glGetUniformLocation(aiInProgram, "uVideo")
+        uAiTexMatrix = GLES30.glGetUniformLocation(aiInProgram, "uTexMatrix")
+
+        val n = DepthEstimator.SIZE
+        val ids = IntArray(2)
+        GLES30.glGenTextures(2, ids, 0)
+        aiTex = ids[0]
+        aiInTex = ids[1]
+
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, aiTex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R8, n, n, 0, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, null)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, aiInTex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, n, n, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        val fb = IntArray(1)
+        GLES30.glGenFramebuffers(1, fb, 0)
+        aiInFbo = fb[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, aiInFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, aiInTex, 0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "FBO da IA incompleto: $status")
+            aiInFbo = 0
+        }
+        aiValid = false
+    }
+
+    /** Reduz o quadro atual para 256x256, lê os pixels e entrega à IA (sem bloquear o desenho). */
+    private fun submitAiFrame(ai: DepthEstimator) {
+        if (aiInProgram == 0 || aiInFbo == 0) return
+        val n = DepthEstimator.SIZE
+        val vp = IntArray(4)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, vp, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, aiInFbo)
+        GLES30.glViewport(0, 0, n, n)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glUseProgram(aiInProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        GLES30.glUniform1i(uAiVideo, 0)
+        GLES30.glUniformMatrix4fv(uAiTexMatrix, 1, false, texMatrix, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        aiReadBuf.clear()
+        GLES30.glReadPixels(0, 0, n, n, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, aiReadBuf)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(vp[0], vp[1], vp[2], vp[3])
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        ai.submit(aiReadBuf)
+    }
+
+    /** Sobe para a GPU o último mapa de profundidade da IA, se houver um novo. */
+    private fun uploadAiResult(ai: DepthEstimator) {
+        val res = ai.takeResult() ?: return
+        val n = DepthEstimator.SIZE
+        aiUploadBuf.clear()
+        aiUploadBuf.put(res, 0, n * n)
+        aiUploadBuf.rewind()
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, aiTex)
+        GLES30.glTexSubImage2D(
+            GLES30.GL_TEXTURE_2D, 0, 0, 0, n, n, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, aiUploadBuf
+        )
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        aiValid = true
     }
 
     /** Calcula o mapa de profundidade do quadro atual (misturando com o anterior para não piscar). */
@@ -633,9 +772,30 @@ class CinemaScene {
             }
         }
 
+        if (newFrame) aiFrameDirty = true
         val wantDepth = depthIntensity > 0.001f && !launcherMode && videoVisible
+
+        // IA de profundidade (se ligada e pronta); senão, profundidade simples
+        val ai = aiDepth
+        val wantAi = wantDepth && depthUseAi && ai != null
+        if (wantAi) {
+            ai!!.ensureStarted()
+            if (ai.isReady) {
+                val t = SystemClock.uptimeMillis()
+                if (aiFrameDirty && t - lastAiSubmit >= AI_PERIOD_MS && !ai.isBusy) {
+                    submitAiFrame(ai)
+                    lastAiSubmit = t
+                    aiFrameDirty = false
+                }
+                uploadAiResult(ai)
+            }
+        } else {
+            aiValid = false
+        }
+        usingAi = wantAi && aiValid
+
         if (wantDepth) {
-            if (newFrame || depthStale) {
+            if (!usingAi && (newFrame || depthStale)) {
                 runDepthPass(!depthValid)
                 depthStale = false
             }
@@ -905,10 +1065,10 @@ class CinemaScene {
 
         // 2D -> 3D
         GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTex)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (usingAi) aiTex else depthTex)
         GLES30.glUniform1i(uDepthTex, 4)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        val depthOn = depthIntensity > 0.001f && depthValid && !launcherMode && videoVisible
+        val depthOn = depthIntensity > 0.001f && (usingAi || depthValid) && !launcherMode && videoVisible
         GLES30.glUniform1i(uDepthOn, if (depthOn) 1 else 0)
         GLES30.glUniform1f(uDepthAmount, depthIntensity * DEPTH_MAX_DEG / maxOf(screenAngleDeg, 20f))
         GLES30.glUniform1f(uDepthConv, depthConvergence)

@@ -217,6 +217,7 @@ class OverlayService : Service() {
         params.centerDivider = true
 
         val sc = CinemaScene().also { scene = it }
+        sc.aiDepth = DepthEstimator(this)
         CinemaSettings.load(this, sc, game = true)
         CinemaSettings.save(this, sc, game = true) // fixa a cópia inicial do Jogo
         sc.launcherMode = false
@@ -486,6 +487,7 @@ class OverlayService : Service() {
     private fun teardownOverlay() {
         running = false
         removeRestoreButton()
+        scene?.aiDepth?.release()
         quick?.cancelZoom()
         quick = null
         // Salva alterações ainda pendentes do painel

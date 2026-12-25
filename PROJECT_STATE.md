@@ -1,6 +1,6 @@
 # PROJECT_STATE - VR Hub (Android, VR Box G10 + Galaxy S24 Ultra)
 
-Ultima atualizacao: v2.0.0 (motor 3D 2D->3D, experimental). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
+Ultima atualizacao: v2.1.0 (IA de profundidade no motor 3D, experimental). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
 
 ## Arquitetura (decisoes)
 - Kotlin + OpenGL ES 3.0, shaders proprios. Sem Cardboard SDK / Unity (mais flexibilidade para calibracao).
@@ -34,6 +34,13 @@ Ultima atualizacao: v2.0.0 (motor 3D 2D->3D, experimental). Responsavel tecnico:
 - Controles: menu de olhar > Ajustes > 3D (Desligado/Suave/Medio/Forte = 0/0,6/1,0/1,5) e painel > "3D (profundidade)" (intensidade 0-200% e plano da tela/convergencia). Intensidade e salva por modo (Cinema e Jogo separados); convergencia e comum.
 - Proximo: trocar a heuristica por IA (MiDaS small via LiteRT/TFLite GPU, depois Depth Anything V2 Small). Numeros do fabricante: Depth Anything V2 Small ~59 ms no NPU do S24 (modelo de 94 MB); MiDaS small quantizado ~1 ms em S23 Ultra (16,6 MB) e fp16 de ~33 MB roda na GPU. O modelo deve ser baixado pelo workflow na hora de compilar (limite de 25 MB por arquivo no site do GitHub).
 - Limites esperados: falhas nas bordas de objetos, textos/HUD podem se deformar, jogos pesados aumentam aquecimento; conteudo nunca sera igual a 3D nativo.
+
+## IA de profundidade (v2.1.0 - EXPERIMENTAL)
+- Modelo: MiDaS v2.1 small (fp16, 256x256, ~33 MB, licenca MIT) do repositorio litert-community/MiDaS-small (Hugging Face). Baixado UMA vez pelo proprio app (precisa de internet na primeira vez) para a pasta interna do app; nao entra no repositorio nem no APK.
+- Biblioteca: TensorFlow Lite 2.16.1 (+ GPU delegate), so arm64-v8a. Inferencia em thread propria (ai_DepthEstimator.kt), ~15 quadros por segundo; o shader do 3D continua a 60 FPS usando o ultimo mapa. Se a GPU/modelo/download falhar, avisa e volta sozinho para a profundidade simples.
+- Fluxo no GL: quadro (textura externa) -> FBO 256x256 -> glReadPixels -> estimador -> mapa R8 -> glTexSubImage2D -> mesmo shader de deslocamento da v2.0.
+- Controle: painel > 3D (profundidade) > "IA de profundidade" (ligada por padrao, salva junto das configuracoes do Cinema).
+- Risco conhecido: nao compilado/testado em aparelho; classes TFLite GPU em 2.16.1; leitura de pixels pode causar pequenos engasgos. Plano B se o modelo nao rodar na GPU: modelo quantizado ou Depth Anything V2 Small (NPU, ~59 ms no S24 segundo o fabricante).
 
 ## REGRA DE ENTRADA (controles)
 - Modo Cinema/Launcher: o app consome o controle Bluetooth (A play/pausa, L1/R1 -/+10s, Y recentraliza; volume = volume do sistema).
