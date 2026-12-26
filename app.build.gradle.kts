@@ -11,8 +11,8 @@ android {
         applicationId = "com.vrhub.proto"
         minSdk = 29
         targetSdk = 34
-        versionCode = 19
-        versionName = "2.1.0"
+        versionCode = 20
+        versionName = "2.1.1"
 
         // Só o 64 bits (o S24 Ultra): menos peso no APK com a biblioteca de IA
         ndk {

@@ -28,7 +28,7 @@ class CinemaScene {
         private const val TAG = "CinemaScene"
 
         /** Intervalo mínimo entre quadros enviados à IA (~15 por segundo). */
-        private const val AI_PERIOD_MS = 66L
+        private const val AI_PERIOD_MS = 40L
 
         private val AI_INPUT_FRAGMENT_SHADER = """
             #version 300 es
@@ -134,6 +134,30 @@ class CinemaScene {
             uniform int uDepthOn;
             uniform float uDepthAmount;
             uniform float uDepthConv;
+            uniform float uDepthSoft;
+
+            // Profundidade suavizada só na horizontal (direção do deslocamento) e "presa" às bordas da
+            // imagem: amostras de cor muito diferente pesam pouco (filtro bilateral cruzado).
+            float depthSmooth(vec2 p) {
+                float center = texture(uDepthTex, p).r;
+                if (uDepthSoft < 0.02) return center;
+                vec2 ts = 1.0 / vec2(textureSize(uDepthTex, 0));
+                float stepX = ts.x * (0.5 + uDepthSoft * 3.0);
+                vec3 c0 = texture(uVideo, (uTexMatrix * vec4(p, 0.0, 1.0)).xy).rgb;
+                float acc = center;
+                float wsum = 1.0;
+                for (int k = -3; k <= 3; k++) {
+                    if (k == 0) continue;
+                    vec2 q = p + vec2(float(k) * stepX, 0.0);
+                    float dq = texture(uDepthTex, q).r;
+                    vec3 cq = texture(uVideo, (uTexMatrix * vec4(q, 0.0, 1.0)).xy).rgb;
+                    vec3 dc = cq - c0;
+                    float w = exp(-dot(dc, dc) / 0.03) * exp(-float(k * k) / 6.0);
+                    acc += dq * w;
+                    wsum += w;
+                }
+                return acc / wsum;
+            }
 
             float sdCircle(vec2 p, float r) {
                 return length(p) - r;
@@ -235,10 +259,12 @@ class CinemaScene {
                             // (perto = 1, longe = 0). Esquerdo: perto vai para a direita; direito: esquerda.
                             float es = uEyeX >= 0.0 ? 1.0 : -1.0;
                             vec2 s = su;
-                            for (int i = 0; i < 3; i++) {
-                                float dd = texture(uDepthTex, s).r;
-                                s.x = su.x + es * uDepthAmount * (dd - uDepthConv);
+                            for (int i = 0; i < 2; i++) {
+                                float d1 = texture(uDepthTex, s).r;
+                                s.x = su.x + es * uDepthAmount * (d1 - uDepthConv);
                             }
+                            float dd = depthSmooth(s);
+                            s.x = su.x + es * uDepthAmount * (dd - uDepthConv);
                             su = s;
                         }
                         vec2 tc = (uTexMatrix * vec4(su, 0.0, 1.0)).xy;
@@ -338,6 +364,15 @@ class CinemaScene {
 
     // ----- IA de profundidade -----
     @Volatile var depthUseAi = true
+    /** 0..1: quanto suavizar/alinhar as bordas do mapa de profundidade. */
+    @Volatile var depthSoftness = 0.5f
+    /** 0..1: quanto reduzir o 3D quando a cena está se mexendo (esconde as franjas). */
+    @Volatile var depthMotionCut = 0.5f
+    private var uDepthSoft = 0
+    private var motionTarget = 0f
+    private var motionLevel = 0f
+    private var hasPrevLuma = false
+    private val prevLuma = IntArray(64 * 64)
     var aiDepth: DepthEstimator? = null
     private var aiTex = 0
     private var aiInTex = 0
@@ -547,6 +582,7 @@ class CinemaScene {
         uDepthOn = GLES30.glGetUniformLocation(program, "uDepthOn")
         uDepthAmount = GLES30.glGetUniformLocation(program, "uDepthAmount")
         uDepthConv = GLES30.glGetUniformLocation(program, "uDepthConv")
+        uDepthSoft = GLES30.glGetUniformLocation(program, "uDepthSoft")
 
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
@@ -714,7 +750,35 @@ class CinemaScene {
         GLES30.glViewport(vp[0], vp[1], vp[2], vp[3])
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        updateMotion()
         ai.submit(aiReadBuf)
+    }
+
+    /** Mede o quanto a imagem mudou desde o último quadro enviado à IA (0 = parada, 1 = muito movimento). */
+    private fun updateMotion() {
+        val n = DepthEstimator.SIZE
+        var sum = 0
+        var idx = 0
+        var y = 0
+        while (y < n) {
+            var x = 0
+            while (x < n) {
+                val p = (y * n + x) * 4
+                val l = ((aiReadBuf.get(p).toInt() and 0xFF) * 77 +
+                    (aiReadBuf.get(p + 1).toInt() and 0xFF) * 150 +
+                    (aiReadBuf.get(p + 2).toInt() and 0xFF) * 29) shr 8
+                if (hasPrevLuma) sum += kotlin.math.abs(l - prevLuma[idx])
+                prevLuma[idx] = l
+                idx++
+                x += 4
+            }
+            y += 4
+        }
+        if (hasPrevLuma) {
+            val mean = sum / (64f * 64f) / 255f
+            motionTarget = (mean * 12f).coerceIn(0f, 1f)
+        }
+        hasPrevLuma = true
     }
 
     /** Sobe para a GPU o último mapa de profundidade da IA, se houver um novo. */
@@ -793,6 +857,14 @@ class CinemaScene {
             aiValid = false
         }
         usingAi = wantAi && aiValid
+        if (wantDepth) {
+            val k = if (motionTarget > motionLevel) 0.35f else 0.04f
+            motionLevel += (motionTarget - motionLevel) * k
+        } else {
+            motionLevel = 0f
+            motionTarget = 0f
+            hasPrevLuma = false
+        }
 
         if (wantDepth) {
             if (!usingAi && (newFrame || depthStale)) {
@@ -1070,7 +1142,12 @@ class CinemaScene {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         val depthOn = depthIntensity > 0.001f && (usingAi || depthValid) && !launcherMode && videoVisible
         GLES30.glUniform1i(uDepthOn, if (depthOn) 1 else 0)
-        GLES30.glUniform1f(uDepthAmount, depthIntensity * DEPTH_MAX_DEG / maxOf(screenAngleDeg, 20f))
+        val motionFactor = 1f - depthMotionCut * motionLevel
+        GLES30.glUniform1f(
+            uDepthAmount,
+            depthIntensity * motionFactor * DEPTH_MAX_DEG / maxOf(screenAngleDeg, 20f)
+        )
+        GLES30.glUniform1f(uDepthSoft, depthSoftness)
         GLES30.glUniform1f(uDepthConv, depthConvergence)
     }
 

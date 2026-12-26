@@ -1,6 +1,6 @@
 # PROJECT_STATE - VR Hub (Android, VR Box G10 + Galaxy S24 Ultra)
 
-Ultima atualizacao: v2.1.0 (IA de profundidade no motor 3D, experimental). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
+Ultima atualizacao: v2.1.1 (3D: suavidade das bordas e reducao em movimento). Responsavel tecnico: Claude. Executor: Grok. Ponte: proprietaria do projeto.
 
 ## Arquitetura (decisoes)
 - Kotlin + OpenGL ES 3.0, shaders proprios. Sem Cardboard SDK / Unity (mais flexibilidade para calibracao).
@@ -41,6 +41,11 @@ Ultima atualizacao: v2.1.0 (IA de profundidade no motor 3D, experimental). Respo
 - Fluxo no GL: quadro (textura externa) -> FBO 256x256 -> glReadPixels -> estimador -> mapa R8 -> glTexSubImage2D -> mesmo shader de deslocamento da v2.0.
 - Controle: painel > 3D (profundidade) > "IA de profundidade" (ligada por padrao, salva junto das configuracoes do Cinema).
 - Risco conhecido: nao compilado/testado em aparelho; classes TFLite GPU em 2.16.1; leitura de pixels pode causar pequenos engasgos. Plano B se o modelo nao rodar na GPU: modelo quantizado ou Depth Anything V2 Small (NPU, ~59 ms no S24 segundo o fabricante).
+
+## 3D - ajuste fino (v2.1.1)
+- Relato do proprietario: parado fica bom; em movimento aparecem "miragens" nas bordas de personagens (jogo e filmes). Causas: mapa de profundidade atrasado em relacao ao quadro, mapa pequeno (256x256) e preenchimento de areas escondidas.
+- Medidas: (1) "Suavidade das bordas" = filtro bilateral cruzado horizontal no shader (profundidade presa as bordas de cor do quadro atual); (2) "Reduzir o 3D em movimento" = mede a mudanca entre quadros (CPU, sobre os 256x256 que vao para a IA) e diminui o deslocamento com ataque rapido e soltura lenta; (3) IA atualiza ate ~25 vezes por segundo (antes ~15).
+- Se ainda incomodar: modelo melhor (Depth Anything V2 Small no NPU), preenchimento de buracos mais esperto, atualizacao do mapa compensada por movimento.
 
 ## REGRA DE ENTRADA (controles)
 - Modo Cinema/Launcher: o app consome o controle Bluetooth (A play/pausa, L1/R1 -/+10s, Y recentraliza; volume = volume do sistema).

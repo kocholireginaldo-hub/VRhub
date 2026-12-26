@@ -345,6 +345,10 @@ class ControlPanel(
             { scene.depthIntensity }) { scene.depthIntensity = it }
         slider(depth3d, 0f, 1f, { "Plano da tela (convergência): %.0f%%".format(it * 100f) },
             { scene.depthConvergence }) { scene.depthConvergence = it }
+        slider(depth3d, 0f, 1f, { "Suavidade das bordas: %.0f%%".format(it * 100f) },
+            { scene.depthSoftness }) { scene.depthSoftness = it }
+        slider(depth3d, 0f, 1f, { "Reduzir o 3D em movimento: %.0f%%".format(it * 100f) },
+            { scene.depthMotionCut }) { scene.depthMotionCut = it }
 
         val fine = section(col, "fine", "Calibração fina", false) { "" }
         calibSlider(fine, 200f, 1200f, { "Largura: %.0f".format(it) },
